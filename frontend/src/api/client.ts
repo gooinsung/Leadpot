@@ -495,6 +495,8 @@ export interface Lead {
   outboundWebhookCode: number | null;
   outboundWebhookResponse: string | null;
   outboundWebhookSentAt: string | null;
+  /** 전달 실패를 '확인처리'한 시각(V50). null = 안 함. 확인처리된 실패는 '전달 실패' 보기에서 빠진다. */
+  outboundWebhookAckedAt: string | null;
 }
 
 export interface LeadNote {
@@ -546,12 +548,14 @@ export interface InboxItem {
   seenAt: string | null;
   /** 외부 API 전달(V40) 최신 결과 — SUCCESS | FAILED | null(전달한 적 없음). */
   outboundWebhookStatus: string | null;
+  /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
+  outboundWebhookAckedAt: string | null;
 }
 export interface InboxCounts {
   all: number;
   unseen: number;
   today: number;
-  /** 외부 API 전달 최신 결과가 실패인 리드 수(다른 필터 안에서). 0 이면 '전달 실패' 탭을 숨긴다. */
+  /** 외부 API 전달 최신 결과가 실패이고 확인처리 안 한 리드 수(다른 필터 안에서). 0 이면 '전달 실패' 탭을 숨긴다. */
   outboundFailed: number;
   byForm: { formId: number; formName: string; count: number }[];
   /** 분야별 리드 수(V34) — 분야 드롭다운 옵션. 분야 있는 폼의 리드만. */
@@ -874,6 +878,14 @@ export function updateLeadTags(id: number, tags: string[]): Promise<Lead> {
 /** 아웃바운드 웹훅(외부 API 전달) 재시도 — 그 자리에서 다시 호출하고 최신 결과가 담긴 리드를 돌려준다. */
 export function retryOutboundWebhook(id: number): Promise<Lead> {
   return request<Lead>(`/api/leads/${id}/webhook-out/retry`, { method: "POST" });
+}
+
+/**
+ * 외부 API 전달 실패 확인처리(ack=true) / 취소(ack=false). 확인처리하면 인박스 '전달 실패' 보기에서 빠진다.
+ * 결과(실패·응답값)는 그대로 남고, 다시 전송해 새 결과가 생기면 확인처리가 풀린다.
+ */
+export function ackOutboundWebhook(id: number, ack: boolean): Promise<Lead> {
+  return request<Lead>(`/api/leads/${id}/webhook-out/ack`, { method: ack ? "POST" : "DELETE" });
 }
 
 /** 외부 API 전달 '미전송 일괄 전송' 조회/요청 결과. */

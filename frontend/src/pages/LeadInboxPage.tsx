@@ -667,7 +667,7 @@ function InboxCard({
         {item.category && (
           <span className="il-cat" title={`분야: ${item.category}`}>{item.category}</span>
         )}
-        {item.outboundWebhookStatus === "FAILED" && (
+        {item.outboundWebhookStatus === "FAILED" && !item.outboundWebhookAckedAt && (
           <span className="il-outfail" title="외부 API 전달 최신 결과가 실패입니다. 리드를 열어 재전송할 수 있습니다.">
             전달 실패
           </span>
