@@ -38,7 +38,9 @@ public record LeadResponse(
         String outboundWebhookStatus,
         Integer outboundWebhookCode,
         String outboundWebhookResponse,
-        Instant outboundWebhookSentAt) {
+        Instant outboundWebhookSentAt,
+        /** 전달 실패를 확인처리한 시각(V50). null = 안 함. 확인처리된 실패는 '전달 실패' 보기에서 빠진다. */
+        Instant outboundWebhookAckedAt) {
 
     public static LeadResponse from(Lead l) {
         return new LeadResponse(
@@ -66,6 +68,7 @@ public record LeadResponse(
                 l.getOutboundWebhookStatus(),
                 l.getOutboundWebhookCode(),
                 l.getOutboundWebhookResponse(),
-                l.getOutboundWebhookSentAt());
+                l.getOutboundWebhookSentAt(),
+                l.getOutboundWebhookAckedAt());
     }
 }

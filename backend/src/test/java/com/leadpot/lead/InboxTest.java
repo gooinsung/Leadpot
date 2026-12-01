@@ -254,6 +254,53 @@ class InboxTest {
         assertThat(onlyB.counts().outboundFailed()).isZero();
     }
 
+    @Test
+    @DisplayName("전달 실패 확인처리 — '전달 실패' 보기·숫자에서 빠지고, 취소하거나 다시 실패하면 돌아온다")
+    void outboundFailedAck() {
+        List<Lead> leads = leadRepository.findByFormIdInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                List.of(formA.getId(), formB.getId()));
+        java.time.Instant now = java.time.Instant.now();
+        Lead failed = leads.get(0);
+        failed.setOutboundWebhookResult("FAILED", 409, "{\"reason\":\"duplicate_recent\"}", now);
+        leadRepository.save(failed);
+        Lead succeeded = leads.get(1);
+        succeeded.setOutboundWebhookResult("SUCCESS", 200, "ok", now);
+        leadRepository.save(succeeded);
+
+        assertThat(failedView().total()).isEqualTo(1);
+
+        // 확인처리 → 빠진다(결과는 그대로 남는다)
+        var acked = leadService.ackOutboundWebhook(owner.getId(), failed.getId(), true);
+        assertThat(acked.outboundWebhookAckedAt()).isNotNull();
+        assertThat(acked.outboundWebhookStatus()).isEqualTo("FAILED");
+        assertThat(acked.outboundWebhookCode()).isEqualTo(409);
+        InboxResponse afterAck = failedView();
+        assertThat(afterAck.total()).isZero();
+        assertThat(afterAck.counts().outboundFailed()).isZero();
+
+        // 취소 → 다시 보인다
+        assertThat(leadService.ackOutboundWebhook(owner.getId(), failed.getId(), false).outboundWebhookAckedAt())
+                .isNull();
+        assertThat(failedView().total()).isEqualTo(1);
+
+        // 확인처리 후 재전송이 또 실패하면(새 결과) 다시 보인다
+        leadService.ackOutboundWebhook(owner.getId(), failed.getId(), true);
+        Lead again = leadRepository.findById(failed.getId()).orElseThrow();
+        again.setOutboundWebhookResult("FAILED", 500, "err", java.time.Instant.now());
+        leadRepository.save(again);
+        assertThat(failedView().total()).isEqualTo(1);
+
+        // 실패가 아닌 리드는 확인처리할 수 없다
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> leadService.ackOutboundWebhook(owner.getId(), succeeded.getId(), true))
+                .isInstanceOf(com.leadpot.common.error.InvalidSubmissionException.class);
+    }
+
+    private InboxResponse failedView() {
+        return leadService.inbox(owner.getId(), null, null, null, null, null, null, null, null,
+                false, false, true, null, null, 0, 25);
+    }
+
     private User marketer(String email, String sub) {
         User u = new User(email, passwordEncoder.encode("pw12345678"), "마케터", null);
         u.setSubdomain(sub);

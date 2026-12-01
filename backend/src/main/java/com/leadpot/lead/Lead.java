@@ -150,6 +150,13 @@ public class Lead {
     @Column(name = "outbound_webhook_sent_at")
     private Instant outboundWebhookSentAt;
 
+    /**
+     * 전달 실패를 마케터가 '확인처리'한 시각(V50). null = 확인처리 안 함.
+     * 확인처리된 실패는 인박스 '전달 실패' 보기에서 빠진다. 새 전달 결과가 기록되면 null 로 되돌아간다.
+     */
+    @Column(name = "outbound_webhook_acked_at")
+    private Instant outboundWebhookAckedAt;
+
     public Long getId() {
         return id;
     }
@@ -390,5 +397,21 @@ public class Lead {
         this.outboundWebhookCode = code;
         this.outboundWebhookResponse = response;
         this.outboundWebhookSentAt = sentAt;
+        // 새 결과 = 새 판단 대상. 다시 실패하면 '전달 실패'에 다시 보여야 한다.
+        this.outboundWebhookAckedAt = null;
+    }
+
+    public Instant getOutboundWebhookAckedAt() {
+        return outboundWebhookAckedAt;
+    }
+
+    /** 전달 실패 확인처리(at) / 취소(null). */
+    public void setOutboundWebhookAckedAt(Instant at) {
+        this.outboundWebhookAckedAt = at;
+    }
+
+    /** 인박스 '전달 실패'에 보일 리드인가 — 최신 결과가 실패이고 아직 확인처리하지 않았다. */
+    public boolean isOutboundFailureOpen() {
+        return "FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null;
     }
 }
