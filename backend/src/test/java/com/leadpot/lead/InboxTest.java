@@ -296,6 +296,31 @@ class InboxTest {
                 .isInstanceOf(com.leadpot.common.error.InvalidSubmissionException.class);
     }
 
+    @Test
+    @DisplayName("리드폼별 집계 — 조회 결과(필터 적용 후)를 폼별로 많은 순으로 센다")
+    void resultByForm() {
+        // setUp: formA 3건(신규 2·유효 1), formB 1건(신규)
+        InboxResponse all = leadService.inbox(owner.getId(), null, null, null, null, null, null, null, null, false, 0, 25);
+        assertThat(all.counts().resultByForm())
+                .extracting(InboxResponse.FormCount::formName, InboxResponse.FormCount::count)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("성형외과 상담", 3L),
+                        org.assertj.core.groups.Tuple.tuple("시술 이벤트", 1L));
+
+        // 상태 필터(유효)를 걸면 그 결과만 센다 — formB 는 0건이라 빠진다. 전체 기준 byForm 은 그대로.
+        InboxResponse valid = leadService.inbox(owner.getId(), LeadStatuses.VALID, null, null, null, null, null, null,
+                null, false, 0, 25);
+        assertThat(valid.counts().resultByForm())
+                .extracting(InboxResponse.FormCount::formName, InboxResponse.FormCount::count)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("성형외과 상담", 1L));
+        assertThat(valid.counts().byForm()).hasSize(2);
+
+        // 페이징과 무관하게 전체 조회 결과를 센다
+        InboxResponse paged = leadService.inbox(owner.getId(), null, null, null, null, null, null, null, null, false, 0, 1);
+        assertThat(paged.items()).hasSize(1);
+        assertThat(paged.counts().resultByForm()).extracting(InboxResponse.FormCount::count).containsExactly(3L, 1L);
+    }
+
     private InboxResponse failedView() {
         return leadService.inbox(owner.getId(), null, null, null, null, null, null, null, null,
                 false, false, true, null, null, 0, 25);
