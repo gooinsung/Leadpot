@@ -70,7 +70,7 @@ export function LeadInboxPage() {
   const [tagMode, setTagMode] = useState<TagMode>("and");
   const tagPool = useTagPool();
   // 기간 — 시작일·종료일(YYYY-MM-DD, 빈 값 = 열린 끝). 프리셋은 두 칸을 채워주는 지름길일 뿐이다.
-  const [rangePreset, setRangePreset] = useState<"all" | "7d" | "30d" | "custom">("all");
+  const [rangePreset, setRangePreset] = useState<"all" | "today" | "yesterday" | "7d" | "30d" | "custom">("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   // 유입 파라미터(출처) 필터 — "이름 선택 → 그 이름의 값 드롭다운" (faceted). '태그'와 별개 축.
@@ -211,6 +211,12 @@ export function LeadInboxPage() {
     if (p === "all") {
       setFromDate("");
       setToDate("");
+    } else if (p === "today") {
+      setFromDate(today);
+      setToDate(today);
+    } else if (p === "yesterday") {
+      setFromDate(daysAgo(1));
+      setToDate(daysAgo(1));
     } else if (p === "7d") {
       setFromDate(daysAgo(6));
       setToDate(today);
@@ -398,6 +404,8 @@ export function LeadInboxPage() {
                 aria-label="기간 필터"
               >
                 <option value="all">전체 기간</option>
+                <option value="today">오늘</option>
+                <option value="yesterday">어제</option>
                 <option value="7d">최근 7일</option>
                 <option value="30d">최근 30일</option>
                 <option value="custom">직접 지정</option>
@@ -482,6 +490,8 @@ export function LeadInboxPage() {
                 </button>
               ))}
             </div>
+            {/* 리드폼별 집계 — 지금 조회된 결과(필터·기간·보기 적용)가 어느 폼에서 몇 건인지(2026-12-03) */}
+            <ResultByForm rows={counts?.resultByForm ?? []} total={total} />
             {/* 일괄 작업 — 전체선택(현재 페이지)은 항상, 액션은 선택이 있을 때만(2026-08-08) */}
             {items.length > 0 && (
               <div className="il-bulk">
@@ -627,6 +637,61 @@ export function LeadInboxPage() {
 }
 
 /* ---------- 목록 카드 (2줄: 이름+상태+시각 / 연락처+요약) ---------- */
+/** 펼침 상태 기억(이 브라우저만) — 저장이 막혀 있어도 동작은 그대로다. */
+const BYFORM_OPEN_KEY = "lp.inbox.byFormOpen";
+
+/**
+ * 리드폼별 집계 — 지금 조회된 결과(필터·기간·보기 적용, 페이징 전)를 폼별로 센다(2026-12-03 사용자 지시).
+ * 접었다 펼 수 있고, 펼친 상태는 이 브라우저에 기억한다. 조회 결과가 없으면 그리지 않는다.
+ */
+function ResultByForm({ rows, total }: { rows: { formId: number; formName: string; count: number }[]; total: number }) {
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(BYFORM_OPEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (rows.length === 0) return null;
+  const max = rows[0]?.count || 1;
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(BYFORM_OPEN_KEY, next ? "1" : "0");
+    } catch {
+      /* 저장 불가(시크릿 모드 등) — 무시 */
+    }
+  }
+
+  return (
+    <div className="il-byform">
+      <button type="button" className="il-byform-toggle" onClick={toggle} aria-expanded={open}>
+        <span>리드폼별 집계</span>
+        <span className="il-byform-sum">{rows.length.toLocaleString()}개 폼 · {total.toLocaleString()}건</span>
+        <span className="il-byform-caret" aria-hidden="true">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <ul className="il-byform-list">
+          {rows.map((r) => (
+            <li key={r.formId}>
+              <span className="il-byform-name" title={r.formName}>{r.formName}</span>
+              <span className="il-byform-bar" aria-hidden="true">
+                <span style={{ width: `${Math.max(4, (r.count / max) * 100)}%` }} />
+              </span>
+              <span className="il-byform-n tnum">
+                {r.count.toLocaleString()}건
+                <small>{total > 0 ? ` ${Math.round((r.count / total) * 100)}%` : ""}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function InboxCard({
   item, statusNames, active, checked, onOpen, onToggle,
 }: {

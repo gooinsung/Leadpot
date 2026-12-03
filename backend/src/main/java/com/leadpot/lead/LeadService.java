@@ -313,7 +313,7 @@ public class LeadService {
         int pageSize = size == null || size <= 0 ? INBOX_DEFAULT_SIZE : Math.min(size, INBOX_MAX_SIZE);
         if (nameById.isEmpty()) {
             return new InboxResponse(List.of(), 0, 0, pageSize,
-                    new InboxResponse.Counts(0, 0, 0, 0, List.of(), List.of(), Map.of(), Map.of()));
+                    new InboxResponse.Counts(0, 0, 0, 0, List.of(), List.of(), Map.of(), Map.of(), List.of()));
         }
         List<Long> formIds = new ArrayList<>(nameById.keySet());
 
@@ -425,6 +425,17 @@ public class LeadService {
             filtered.add(l);
         }
 
+        // 조회 결과의 리드폼별 건수(페이징 전) — 목록 위 '리드폼별 집계'용. 많은 순, 같으면 폼 이름 순.
+        Map<Long, Long> resultPerForm = new LinkedHashMap<>();
+        for (Lead l : filtered) {
+            resultPerForm.merge(l.getFormId(), 1L, Long::sum);
+        }
+        List<InboxResponse.FormCount> resultByForm = resultPerForm.entrySet().stream()
+                .map(e -> new InboxResponse.FormCount(e.getKey(), nameById.get(e.getKey()), e.getValue()))
+                .sorted(java.util.Comparator.comparingLong(InboxResponse.FormCount::count).reversed()
+                        .thenComparing(f -> f.formName() == null ? "" : f.formName()))
+                .toList();
+
         // 5) 페이징
         int pageIndex = page == null || page < 0 ? 0 : page;
         int start = Math.min(pageIndex * pageSize, filtered.size());
@@ -439,7 +450,7 @@ public class LeadService {
 
         return new InboxResponse(items, filtered.size(), pageIndex, pageSize,
                 new InboxResponse.Counts(scopedCount, unseenCount, todayCount, outboundFailedCount, byForm, byCategory,
-                        byStatus, statusNames));
+                        byStatus, statusNames, resultByForm));
     }
 
     /** 리드의 출처 리드폼 태그 + 들어온 랜딩 태그를 합쳐 고른 태그와 맞는지(AND: 모두 · OR: 하나라도). */

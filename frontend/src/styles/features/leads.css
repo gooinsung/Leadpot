@@ -207,6 +207,52 @@
   color: var(--indigo-strong);
   box-shadow: var(--shadow); /* 다크모드 토큰 그림자 재사용 */
 }
+/* 리드폼별 집계 — 조회 결과를 폼별로(접기/펼치기) */
+.il-byform {
+  margin: -4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.il-byform-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.il-byform-sum { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.il-byform-caret { margin-left: auto; color: var(--muted); }
+.il-byform-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.il-byform-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.il-byform-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.il-byform-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.il-byform-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--indigo); }
+.il-byform-n { font-weight: 700; text-align: right; min-width: 64px; }
+.il-byform-n small { color: var(--muted); font-weight: 600; font-size: 11px; }
 /* 일괄 작업 줄 — 체크된 게 있을 때만 나타난다 */
 .il-bulk {
   display: flex;

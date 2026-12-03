@@ -53,7 +53,12 @@ public record InboxResponse(
             /** 키 = statusKey(고정 코드 또는 C{id}). */
             Map<String, Long> byStatus,
             /** statusKey → 화면 라벨(커스텀 상태 이름 포함). rail·목록이 이 맵으로 그린다. */
-            Map<String, String> statusNames) {
+            Map<String, String> statusNames,
+            /**
+             * <b>조회 결과</b>(모든 필터·보기 적용 후, 페이징 전)를 리드폼별로 센 것 — "이 조건에서 어느 폼에서 몇 건"
+             * (2026-12-03 사용자 지시). 위 {@code byForm} 은 전체 기준(폼 드롭다운용)이라 별개다. 1건 이상인 폼만, 많은 순.
+             */
+            List<FormCount> resultByForm) {
     }
 
     public record FormCount(Long formId, String formName, long count) {

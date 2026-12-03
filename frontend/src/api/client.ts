@@ -558,6 +558,11 @@ export interface InboxCounts {
   /** 외부 API 전달 최신 결과가 실패이고 확인처리 안 한 리드 수(다른 필터 안에서). 0 이면 '전달 실패' 탭을 숨긴다. */
   outboundFailed: number;
   byForm: { formId: number; formName: string; count: number }[];
+  /**
+   * 조회 결과(모든 필터·보기 적용 후, 페이징 전)의 리드폼별 건수 — 목록 위 '리드폼별 집계'.
+   * 1건 이상인 폼만, 많은 순. 위 byForm 은 전체 기준(폼 드롭다운용)이라 다르다.
+   */
+  resultByForm: { formId: number; formName: string; count: number }[];
   /** 분야별 리드 수(V34) — 분야 드롭다운 옵션. 분야 있는 폼의 리드만. */
   byCategory: { name: string; count: number }[];
   /** 키 = statusKey */
