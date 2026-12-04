@@ -25,8 +25,8 @@ export type IneligibleReason =
   /** 변제 대상 채무(무담보)가 없음 */
   | "NO_UNSECURED_DEBT"
   /**
-   * 생계비를 생계급여 수준(중위소득 32%)까지 줄여도 최저변제액을 못 갚는다 →
-   * 변제 재원이 없으므로 개인회생이 아니라 **개인파산** 트랙.
+   * 월 소득이 60개월 동안 매달 갚아야 할 최소액(법정 하한 ÷ 60)에도 못 미친다 →
+   * 변제 재원이 없어 금액을 낼 수 없다(상담으로 확인 필요).
    *
    * ⚠️ "소득 < 생계비(60%)" 만으로는 여기 오지 않는다 — 60%는 원칙값이고 법원이 낮춰 인정할 수 있어서,
    * 소득이 60% 미만이어도 개인회생이 되는 게 실무다. 그걸 파산으로 보내면 대부분이 오판된다.
@@ -251,10 +251,10 @@ export function calcDebtRelief(input: DebtReliefInput): DebtReliefResult {
     //   (여기서 바로 파산으로 보내면 3인 322만·4인 390만 미만 소득자가 전부 오판된다.)
     const requiredMonthly = Math.ceil(floor / LAW.MAX_MONTHS);
     const reducedLivingCost = monthlyIncome - requiredMonthly;
-    // 다만 생계급여 수준(중위소득 32%) 밑으로는 줄일 수 없다 — 실질적으로 생활이 불가능하다.
-    const survivalFloor = Math.round(medianIncome * std.survivalRate * prorationRatio);
-
-    if (reducedLivingCost < survivalFloor) {
+    // 소득이 매달 갚을 최소액에도 못 미칠 때만 계산이 안 된다(갚을 수 없는 안).
+    // 예전엔 생계급여 수준(중위소득 32%) 하한을 뒀지만 법 조문이 아닌 자체 규칙이라
+    // 실제 대상자를 막았다 → 삭제(사용자 결정 2026-12-04). 줄인 생계비의 타당성은 상담에서 본다.
+    if (reducedLivingCost < 0) {
       return ineligible("INSUFFICIENT_INCOME", {
         year,
         householdSize,

@@ -142,17 +142,40 @@ describe("소득이 법정 생계비(60%)보다 적어도 개인회생은 가능
     expect(r.reliefRate).toBe(87.5);
   });
 
-  it("생계급여 수준(중위소득 32%)까지 줄여도 못 갚으면 파산 트랙이다", () => {
-    // 월소득 70만 / 1인 → 1인 생계급여 하한 820,556원. 70만 − 25,000 = 675,000 < 820,556
+  it("월소득 70만 / 1인도 생계비를 줄여 최저변제액을 맞춘다(생계급여 하한 규칙 없음, 2026-12-04)", () => {
+    // 채무 3천만 → 최저변제액 150만(5%) → 60개월이면 월 25,000원. 70만 소득으로 충분히 낸다.
     const r = calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 700_000, assets: 0, securedDebt: 0 });
+    expect(r.eligible).toBe(true);
+    expect(r.monthlyRepayment).toBe(25_000);
+    expect(r.repaymentMonths).toBe(60);
+    expect(r.reliefAmount).toBe(28_500_000);
+    expect(r.reliefRate).toBe(95);
+    expect(r.assumptions).toContain("LIVING_COST_REDUCED");
+  });
+
+  it("월 소득이 매달 갚아야 할 최소액보다 적을 때만 계산 불가다", () => {
+    // 필요 월 변제금 25,000원 — 소득이 그보다 적으면 갚을 수 없는 안이다.
+    expect(calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 25_000, assets: 0 }).eligible).toBe(true);
+    const r = calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 24_999, assets: 0 });
     expect(r.eligible).toBe(false);
     expect(r.ineligibleReason).toBe("INSUFFICIENT_INCOME");
   });
 
-  it("파산 경계선 바로 위는 회생 가능하다", () => {
-    // 하한 820,556 + 월 25,000 = 845,556 이상이면 가능
-    expect(calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 846_000, assets: 0 }).eligible).toBe(true);
-    expect(calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 845_000, assets: 0 }).eligible).toBe(false);
+  it("채무 4억 · 월 200만 · 3인 가구 · 재산 3천만 → 3억 7천만원 탕감(사용자 사례 2026-12-04)", () => {
+    // 하한 = max(최저변제액 1,300만, 청산가치 3,000만) = 3,000만 → 60개월 월 50만, 생계비 150만으로 축소
+    const r = calcDebtRelief({ totalDebt: 400_000_000, monthlyIncome: 2_000_000, dependents: 2, assets: 30_000_000, securedDebt: 0 });
+    expect(r.eligible).toBe(true);
+    expect(r.reliefAmount).toBe(370_000_000);
+    expect(r.reliefRate).toBe(92.5);
+    expect(r.monthlyRepayment).toBe(500_000);
+    expect(r.repaymentMonths).toBe(60);
+    expect(r.assumptions).toContain("LIVING_COST_REDUCED");
+  });
+
+  it("월 소득 40만 · 채무 1억 · 재산 3천만(월 50만 필요)은 계산 불가다", () => {
+    const r = calcDebtRelief({ totalDebt: 100_000_000, monthlyIncome: 400_000, assets: 30_000_000, securedDebt: 0 });
+    expect(r.eligible).toBe(false);
+    expect(r.ineligibleReason).toBe("INSUFFICIENT_INCOME");
   });
 });
 
@@ -189,8 +212,8 @@ describe("청산가치가 지배하는 케이스", () => {
 });
 
 describe("자격 게이트", () => {
-  it("파산 트랙일 때도 화면 안내용으로 원칙 생계비를 돌려준다", () => {
-    const r = calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 700_000 });
+  it("계산 불가일 때도 화면 안내용으로 원칙 생계비를 돌려준다", () => {
+    const r = calcDebtRelief({ totalDebt: 30_000_000, monthlyIncome: 20_000 });
     expect(r.eligible).toBe(false);
     expect(r.ineligibleReason).toBe("INSUFFICIENT_INCOME");
     expect(r.livingCost).toBe(LIVING_1);
