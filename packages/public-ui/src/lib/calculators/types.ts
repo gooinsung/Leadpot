@@ -22,11 +22,17 @@ export interface CalcInputSpec {
    * false 는 "빠져도 계산은 되지만 정확도가 떨어지는" 입력.
    */
   required: boolean;
-  answerType: "number" | "single";
+  /**
+   * `job_income` = 한 화면에 **직업 칩 + 금액 입력**(탕감액 계산기 2번 질문, 2026-12-04).
+   * 금액은 {@link key} 로, 고른 칩의 `value` 는 {@link choiceKey} 로 계산 입력에 담긴다.
+   */
+  answerType: "number" | "single" | "job_income";
   placeholder?: string;
   /** 계산에 들어가는 단위(화면 안내용). 예: "만원" */
   unit?: string;
-  /** answerType="single" 의 카드 선택지. `value` 가 계산에 들어가는 숫자 문자열이다. */
+  /** `job_income` 전용: 고른 칩의 value 가 들어갈 계산 입력 키. 블록 `content.calcChoiceInput` 에 저장된다. */
+  choiceKey?: string;
+  /** answerType="single"·"job_income" 의 선택지. `value` 가 계산에 들어가는 값(문자열)이다. */
   options?: { label: string; desc?: string; value: string }[];
 }
 
@@ -34,7 +40,9 @@ export interface CalcInputSpec {
 export interface CalcView {
   /** 정상 계산 여부. false 면 큰 숫자 대신 {@link notice} 를 보여준다(자격 미달 등). */
   ok: boolean;
-  /** 큰 숫자 위 라벨. 예: "나의 예상 탕감액은?" */
+  /** 결과 맨 위 제목. 예: "개인회생 탕감 대상입니다" */
+  title?: string;
+  /** 큰 숫자 위 라벨. 예: "나의 예상 탕감률은?" */
   headlineLabel: string;
   /** **가장 크게** 보여줄 값. 탕감률을 여기 둔다(금액보다 비율이 더 강하게 꽂힌다). 예: "96%" */
   headline: string;
@@ -44,6 +52,15 @@ export interface CalcView {
   headlineNote?: string;
   /** ok=false 일 때의 안내(그래도 상담으로 이어지는 문구여야 한다). */
   notice?: string;
+  /** 자격 미달일 때 걸린 조건 문구들(화면에 목록으로). */
+  reasons?: string[];
+  /** 큰 숫자 바로 아래 주의 한 줄. 예: "※ 입력하신 정보로 계산한 예상치로…" */
+  caution?: string;
+  /**
+   * 결과 아래 연락처 유도 — {@link CalculatorDef.resultBeforeContact} 계산기에서만 쓴다.
+   * `lead` 는 강조 한 줄(비면 생략), `contactPrompt` 는 연락처 칸 바로 위 안내, `submitLabel` 은 제출 버튼.
+   */
+  cta?: { lead: string; contactPrompt: string; submitLabel: string };
   /** 접어서 보여주는 산출 근거. 사용자가 "왜 이 금액인지" 확인하는 곳. */
   breakdown: { label: string; value: string; hint?: string }[];
   /** 전제·주의(재산 0 가정 등). 반드시 화면에 노출한다. */
@@ -72,7 +89,14 @@ export interface CalculatorDef {
    * 마지막 질문 다음, 연락처 단계 **전에** 보여줄 로딩 문구. 없으면 이 로딩을 건너뛴다.
    * "매칭중… → 매칭이 완료되었습니다! 연락처를 입력해주세요" 흐름용(사용자 결정 2026-10-29).
    */
-  preGateLoading?: { title: string; desc: string };
+  preGateLoading?: { title: string; desc: string; /** 보여주는 시간(ms). 기본 3000. */ durationMs?: number };
+  /**
+   * true 면 흐름이 `질문 → (preGateLoading) → 결과 + 연락처(한 화면) → 접수 → 완료 화면 + followUp` 이 된다
+   * (사용자 결정 2026-12-04, 탕감액 계산기). 연락처를 받기 **전에** 대상 여부·금액을 보여준다.
+   * 이 모드에서는 {@link gate} 와 마케터의 상단 안내 문구·제출 버튼 문구를 쓰지 않는다 —
+   * 결과 화면 문구는 {@link CalcView.cta} 가 정한다.
+   */
+  resultBeforeContact?: boolean;
   /**
    * true 면 접수 뒤 계산 결과 화면 대신 리드폼의 **완료 화면 설정**(successConfig)을 그대로 쓴다.
    * 보여줄 계산 결과가 없는 종류용 — 결과는 상담사가 연락해서 전한다.
