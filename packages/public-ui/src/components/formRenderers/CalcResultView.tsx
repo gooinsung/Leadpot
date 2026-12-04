@@ -21,6 +21,9 @@ export function CalcResultView({
 }) {
   return (
     <div className="calc-result">
+      {view.title && (
+        <h3 className={`calc-result-title${view.ok || !view.reasons?.length ? "" : " calc-result-title-no"}`}>{view.title}</h3>
+      )}
       {view.ok ? (
         <div className="calc-headline">
           <span className="calc-headline-label">{view.headlineLabel}</span>
@@ -32,6 +35,23 @@ export function CalcResultView({
         </div>
       ) : (
         view.notice && <div className="calc-notice">{renderNotice(view.notice)}</div>
+      )}
+
+      {/* 큰 숫자 바로 아래 — 예상치일 뿐이라는 안내(사용자 지시 2026-12-04). */}
+      {view.ok && view.caution && <p className="calc-caution">{view.caution}</p>}
+
+      {/* 불가 사유 — 걸린 조건만 목록으로. */}
+      {view.reasons && view.reasons.length > 0 && (
+        <ul className="calc-reasons">
+          {view.reasons.map((r, i) => (
+            <li key={i}>
+              <span className="calc-reasons-x" aria-hidden="true">
+                !
+              </span>
+              <span>{r}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {view.warnings.length > 0 && (
