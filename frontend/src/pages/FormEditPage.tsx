@@ -39,6 +39,7 @@ import { useAuth } from "../lib/authContext";
 import { useFormUsage } from "../lib/useFormUsage";
 import { FormUsageCell } from "../components/FormUsageCell";
 import { toast } from "../lib/toast";
+import { regenerateCalcSteps, stepsFromCalculator } from "../lib/calcSteps";
 import {
   CALCULATORS,
   choiceAsField,
@@ -62,7 +63,6 @@ import {
   TEXT_EFFECTS,
   TEXT_SIZES,
   resolveTextBlockStyle,
-  type CalculatorDef,
   ADDRESS_TOKENS,
   buttonChoiceLayout,
 } from "@leadpot/public-ui";
@@ -124,8 +124,9 @@ function defaultConsentItems(): ConsentItem[] {
 
 // 입력 유형은 기본형·스텝형이 같은 목록(@leadpot/public-ui 의 lib/fieldTypes)을 쓴다 —
 // 유형을 하나 늘리면 두 편집기에 함께 뜬다. 스텝형 답변 방식 = 카드형 + 이 목록.
-const OPTION_ANSWER_TYPES = [...STEP_CARD_TYPES.map((t) => t.value), ...OPTION_FIELD_TYPES]; // 선택지 목록이 필요한 유형
-const OPTION_DESC_HIDDEN_TYPES = OPTION_FIELD_TYPES; // 선택지별 설명은 카드형에만 보인다
+// `job_income`(직업 칩 + 금액, 계산기 전용)도 직업 선택지를 저장해야 한다 — 빠지면 저장할 때 칩이 사라진다.
+const OPTION_ANSWER_TYPES = [...STEP_CARD_TYPES.map((t) => t.value), ...OPTION_FIELD_TYPES, "job_income"]; // 선택지 목록이 필요한 유형
+const OPTION_DESC_HIDDEN_TYPES = [...OPTION_FIELD_TYPES, "job_income"]; // 선택지별 설명은 카드형에만 보인다
 
 /** 접은 카드 기억용(브라우저에만 저장). 매번 다시 접지 않아도 되게 한다. */
 const COLLAPSE_KEY = "leadpot-form-edit-collapsed";
@@ -205,6 +206,10 @@ interface StepData {
    * 편집 화면에서 배지로 표시하고 답변 방식은 잠근다.
    */
   calcInput?: string | null;
+  /** `job_income` 전용: 고른 직업 칩의 value 가 들어갈 계산 입력 키(`job`). */
+  calcChoiceInput?: string;
+  /** 금액 칸 단위("만원") — 공개 폼이 칸 오른쪽에 크게 붙이고 아래 한글 금액을 보여준다. */
+  unit?: string;
   /** 기본 선택 — options 의 인덱스. null 이면 미리 선택하지 않는다. */
   defaultIndex?: number | null;
   /** '날짜' 선택 범위 — `YYYY-MM-DD`(고정) 또는 `+N`(오늘부터 N일 후). 비면 제한 없음. */
@@ -276,23 +281,6 @@ function isPristineSteps(steps: StepData[]): boolean {
       s.options.every((o, oi) => o.label === d.options[oi].label)
     );
   });
-}
-
-/**
- * 계산기 정의 → 질문 단계 자동 생성 (사용자 결정 2026-08-13: 수동 매핑이 아니라 자동 생성).
- * 오매핑으로 결과가 조용히 틀리는 것을 원천 차단한다 — 틀린 결과의 책임은 리드팟으로 온다.
- */
-function stepsFromCalculator(def: CalculatorDef): StepData[] {
-  return def.inputs.map((it) => ({
-    question: it.question,
-    description: it.description ?? "",
-    answerType: it.answerType,
-    placeholder: it.placeholder ?? "",
-    required: it.required,
-    options: (it.options ?? []).map((o) => ({ label: o.label, desc: o.desc ?? "", value: o.value })),
-    defaultIndex: null,
-    calcInput: it.key,
-  }));
 }
 
 /** 계산기를 고를 때 '상단 안내 문구'가 비어 있으면 채우는 씨앗값. */
@@ -532,6 +520,8 @@ export function FormEditPage() {
               multiple: b.content?.multiple === true,
               layout: buttonChoiceLayout(b.content?.layout),
               calcInput: (b.content?.calcInput as string) || null,
+              calcChoiceInput: (b.content?.calcChoiceInput as string) || undefined,
+              unit: (b.content?.unit as string) || undefined,
             })),
           );
           // 계산기 복원 — 정의가 사라진 키(계산기를 내린 경우)는 null 로 두어 일반 스텝형으로 열린다.
@@ -596,7 +586,7 @@ export function FormEditPage() {
     }
     if (kind === "STEP") {
       setFormType("STEP");
-      if (calcKey) setSteps((prev) => prev.map((s) => ({ ...s, calcInput: null })));
+      if (calcKey) setSteps((prev) => prev.map((s) => ({ ...s, calcInput: null, calcChoiceInput: undefined })));
       setCalcKey(null);
       return;
     }
@@ -606,7 +596,7 @@ export function FormEditPage() {
     // 질문을 직접 만드는 종류(정책자금 매칭)는 지금 질문을 그대로 두고 계산 입력 표시만 뗀다 — 덮어쓸 게 없다.
     if (def.freeSteps) {
       setFormType("STEP");
-      setSteps((prev) => prev.map((s) => ({ ...s, calcInput: null })));
+      setSteps((prev) => prev.map((s) => ({ ...s, calcInput: null, calcChoiceInput: undefined })));
       setCalcKey(kind);
       // 탕감액 계산기에서 넘어오면 그쪽이 채워둔 안내 문구가 '매칭이 완료되었습니다!' 제목을 덮어버린다 — 씨앗값이면 비운다.
       if (contactMessage === CALC_CONTACT_MESSAGE) setContactMessage("");
@@ -633,6 +623,19 @@ export function FormEditPage() {
     if (!submitLabel.trim() || submitLabel === DEFAULT_SUBMIT_LABEL) {
       setSubmitLabel(def.gate.submitLabel);
     }
+  }
+
+  /**
+   * "계산기 질문 최신으로 다시 만들기" — 계산기 정의가 바뀌어도(질문 추가 등) 이미 만든 폼은 옛 질문 그대로다.
+   * 같은 계산기를 다시 고르면 아무 일도 안 하므로 따로 버튼을 둔다. 변수키는 이어받아 문자 템플릿을 지킨다.
+   * 저장은 마케터가 평소처럼 누른다(그때 계산 결과 열 목록도 최신으로 저장된다).
+   */
+  function regenerateSteps() {
+    const def = findCalculator(calcKey ?? undefined);
+    if (!def || def.freeSteps) return;
+    if (!window.confirm("질문을 계산기 최신 질문으로 바꿉니다. 직접 고친 질문 문구는 사라집니다. 계속할까요?")) return;
+    setSteps(regenerateCalcSteps(def, steps));
+    toast.success("최신 질문으로 바꿨습니다. 저장을 눌러야 반영됩니다.");
   }
 
   function patchStep(i: number, patch: Partial<StepData>) {
@@ -719,6 +722,9 @@ export function FormEditPage() {
               layout: s.answerType === "button_choice" ? buttonChoiceLayout(s.layout) : "",
               // 계산기 입력 표시 — 공개 폼이 이 키로 답을 모아 계산한다(단계 순서를 바꿔도 안 깨진다).
               calcInput: s.calcInput ?? null,
+              // 직업+소득 단계의 직업 키·금액 단위 — 공개 폼이 칩 값을 계산에 넣고, 칸에 '만원'을 붙인다.
+              ...(s.calcInput && s.calcChoiceInput ? { calcChoiceInput: s.calcChoiceInput } : {}),
+              ...(s.unit && (s.answerType === "number" || s.answerType === "job_income") ? { unit: s.unit } : {}),
             },
           })),
           // 계산기 블록은 질문 뒤·연락처 앞에 온다(결과를 보여준 다음 연락처를 받는다).
@@ -1065,10 +1071,24 @@ export function FormEditPage() {
                       질문 문구·설명은 자유롭게 고쳐도 되지만, <strong>보라색 배지가 붙은 단계는 계산에 쓰이므로
                       지우거나 답변 방식을 바꾸면 결과가 틀어집니다.</strong>
                       <br />
-                      질문 뒤에 <strong>계산 결과 단계</strong>가 자동으로 붙고, 그 다음이 연락처 단계입니다.
+                      {calculator.resultBeforeContact ? (
+                        <>
+                          질문 뒤에 <strong>'{calculator.preGateLoading?.title}' 로딩</strong>이 나오고,{" "}
+                          <strong>진단 결과와 연락처 입력이 한 화면</strong>에 나옵니다. 접수 후에는 <strong>완료 화면 설정</strong>이 보입니다.
+                        </>
+                      ) : (
+                        <>
+                          질문 뒤에 <strong>계산 결과 단계</strong>가 자동으로 붙고, 그 다음이 연락처 단계입니다.
+                        </>
+                      )}
                       <br />
                       계산 결과는 리드에 함께 저장되어 <strong>구글시트 열·문자/알림톡 변수</strong>(
                       <code>{"{{예상 탕감액}}"}</code>)로 바로 쓸 수 있고, <strong>픽셀</strong>도 그대로 동작합니다.
+                      <div style={{ marginTop: 10 }}>
+                        <button className="btn btn-ghost btn-sm" type="button" onClick={regenerateSteps}>
+                          계산기 질문 최신으로 다시 만들기
+                        </button>
+                      </div>
                     </div>
                   )}
                   {steps.map((s, i) => (
@@ -1115,6 +1135,8 @@ export function FormEditPage() {
                           {STEP_ANSWER_TYPES.map((t) => (
                             <option key={t.value} value={t.value}>{t.label}</option>
                           ))}
+                          {/* 계산기 전용 답변 방식 — 목록엔 없지만 잠긴 칸에 이름은 보여야 한다. */}
+                          {s.answerType === "job_income" && <option value="job_income">직업 + 금액</option>}
                         </select>
                         {s.calcInput && <span className="calc-lock-hint">계산에 쓰이는 단계라 답변 방식은 고정입니다.</span>}
                       </div>
@@ -1134,13 +1156,13 @@ export function FormEditPage() {
                               {!OPTION_DESC_HIDDEN_TYPES.includes(s.answerType) && (
                                 <input className="input" placeholder="설명(선택)" value={o.desc} onChange={(e) => patchOption(i, oi, { desc: e.target.value })} />
                               )}
-                              <input
+                              {s.answerType !== "job_income" && <input
                                 className="input"
                                 placeholder="DB 저장값(선택)"
                                 title="방문자에게는 선택지 제목이 보이고, 리드(DB)에는 이 값이 저장됩니다. 비우면 제목 그대로 저장됩니다."
                                 value={o.saveAs ?? ""}
                                 onChange={(e) => patchOption(i, oi, { saveAs: e.target.value })}
-                              />
+                              />}
                               {/* 계산 입력의 선택지는 계산에 들어가는 숫자를 따로 갖는다 — 비면 계산이 0으로 처리된다. */}
                               {s.calcInput && (
                                 <input
@@ -1209,6 +1231,9 @@ export function FormEditPage() {
                         onChange={(e) => setContactDescription(e.target.value)}
                       />
                     </div>
+                    {calculator?.resultBeforeContact && (
+                      <span className="calc-lock-hint">이 계산기는 결과 화면 문구를 자동으로 써요 — 여기 입력한 문구는 쓰이지 않아요.</span>
+                    )}
                   </div>
                   {contactFields.map((b, i) => (
                     <div className="block-editor" key={i}>
@@ -1295,6 +1320,9 @@ export function FormEditPage() {
               <div className="field">
                 <label>제출 버튼 문구</label>
                 <input className="input" value={submitLabel} onChange={(e) => setSubmitLabel(e.target.value)} />
+                {calculator?.resultBeforeContact && (
+                  <span className="calc-lock-hint">이 계산기는 결과 화면 문구를 자동으로 써요 — 여기 입력한 문구는 쓰이지 않아요.</span>
+                )}
               </div>
             </div>
 
@@ -1826,7 +1854,9 @@ export function FormEditPage() {
               <FormRenderer form={formData} />
             </div>
             {/* 계산기 폼은 접수 후 '완료 안내' 대신 계산 결과가 나온다 — 미리보기도 그걸 보여준다. */}
-            <div className="card-h" style={{ marginTop: 18 }}>{calculator && !calculator.noResult ? "접수 후 결과 화면" : "완료 화면"}</div>
+            <div className="card-h" style={{ marginTop: 18 }}>
+              {calculator?.resultBeforeContact ? "진단 결과 (연락처 입력 위에 표시)" : calculator && !calculator.noResult ? "접수 후 결과 화면" : "완료 화면"}
+            </div>
             <div className="preview-frame">
               {calculator && !calculator.noResult ? (
                 <div className="calc-result-screen">
@@ -1845,6 +1875,18 @@ export function FormEditPage() {
               <p className="dash-sub" style={{ fontSize: 12, marginTop: 6 }}>
                 * 예시 값으로 그린 화면입니다. 실제 숫자는 방문자가 입력한 답변으로 계산됩니다.
               </p>
+            )}
+            {/* 결과 우선 계산기는 결과가 연락처 입력 위에 나오고, 접수 뒤엔 완료 화면 + 후속 안내가 나온다. */}
+            {calculator?.resultBeforeContact && (
+              <>
+                <div className="card-h" style={{ marginTop: 18 }}>접수 후 완료 화면</div>
+                <div className="preview-frame">
+                  <div className="calc-result-screen">
+                    <CompletionView config={formData.successConfig} accent={accentColor} />
+                    <CalcFollowUp text={calculator.followUp} />
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
