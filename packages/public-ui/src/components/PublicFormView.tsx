@@ -43,37 +43,7 @@ import { firePixelLead } from "../lib/pixels";
 import { CalcFollowUp, CalcGateView, CalcLoadingView, CalcResultView } from "./formRenderers/CalcResultView";
 import { findCalculator } from "../lib/calculators/registry";
 import type { CalcView, CalculatorDef } from "../lib/calculators/types";
-
-/**
- * 계산기 입력값 모으기 — 질문(CHOICE) 블록 중 `content.calcInput` 이 붙은 것들의 답을
- * `{계산기입력키: 값}` 으로 만든다.
- *
- * 인덱스가 아니라 블록에 박힌 키로 찾으므로 **마케터가 단계 순서를 바꿔도 안 깨진다**.
- * 카드 선택지는 `value`(계산에 쓰는 숫자)를 우선하고 없으면 라벨을 쓴다.
- */
-function collectCalcInputs(
-  choiceBlocks: FormBlock[],
-  values: Record<string, string>,
-  choices: Record<number, number[]>,
-): Record<string, string> {
-  const raw: Record<string, string> = {};
-  choiceBlocks.forEach((b, i) => {
-    const key = b.content?.calcInput as string | undefined;
-    if (!key) return;
-    const answerType = stepAnswerType(b);
-    if (isCardAnswerType(answerType) || isListField(answerType)) {
-      const opts = (b.content?.options as { label?: string; value?: string }[]) ?? [];
-      const idx = isCardAnswerType(answerType) ? choices[i] ?? [] : parsePicked(values[`s${i}`] ?? "");
-      const picked = idx.map((oi) => opts[oi]?.value ?? opts[oi]?.label ?? "").filter(Boolean);
-      // 미선택은 키를 넣지 않는다 — 계산기가 '미입력'과 '0'을 구분해 전제 경고를 붙인다.
-      if (picked.length) raw[key] = picked.join(",");
-    } else {
-      const v = (values[`s${i}`] ?? "").trim();
-      if (v) raw[key] = v;
-    }
-  });
-  return raw;
-}
+import { collectCalcInputs } from "../lib/calculators/stepInputs";
 
 /**
  * 실제 제출 가능한 공개 리드폼 렌더러(비로그인).
