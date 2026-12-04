@@ -43,7 +43,8 @@ import { firePixelLead } from "../lib/pixels";
 import { CalcFollowUp, CalcGateView, CalcLoadingView, CalcResultView } from "./formRenderers/CalcResultView";
 import { findCalculator } from "../lib/calculators/registry";
 import type { CalcView, CalculatorDef } from "../lib/calculators/types";
-import { collectCalcInputs } from "../lib/calculators/stepInputs";
+import { NO_JOB_VALUE, collectCalcInputs, jobIncomeAnswer, jobIncomeError } from "../lib/calculators/stepInputs";
+import { MoneyInput } from "./formRenderers/MoneyInput";
 
 /**
  * 실제 제출 가능한 공개 리드폼 렌더러(비로그인).
@@ -126,7 +127,7 @@ export function PublicFormView({
       });
     } else {
       sorted.filter((b) => b.blockType === "CHOICE").forEach((b, i) => {
-        if (isCardAnswerType(stepAnswerType(b))) {
+        if (isCardAnswerType(stepAnswerType(b)) || stepAnswerType(b) === "job_income") {
           const di = b.content?.defaultIndex;
           const opts = (b.content?.options as { label?: string }[]) ?? [];
           if (typeof di === "number" && opts[di] != null) initChoices[i] = [di];
@@ -140,7 +141,12 @@ export function PublicFormView({
     if (Object.keys(initValues).length) setValues((prev) => ({ ...initValues, ...prev }));
     if (Object.keys(initChoices).length) setChoices((prev) => ({ ...initChoices, ...prev }));
   }, [form.formType, sorted]);
-  const submitLabel = resolveSubmitLabel(form, calculator?.gate.submitLabel);
+  /**
+   * 결과 우선 계산기(탕감액 v2): 연락처 받기 **전에** 결과를 보여주고, 제출 버튼 문구는 결과(대상/불가)에 따라
+   * 계산기가 정한다 — 마케터의 제출 버튼 문구·연락처 안내 문구는 이 모드에서 쓰지 않는다(설계 문서 §6).
+   */
+  const resultFirst = calculator?.resultBeforeContact === true;
+  const submitLabel = resultFirst && calcView?.cta ? calcView.cta.submitLabel : resolveSubmitLabel(form, calculator?.gate.submitLabel);
 
   function setVal(key: string, v: string) {
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -159,7 +165,12 @@ export function PublicFormView({
         const answerType = stepAnswerType(b);
         let value: string;
         let parts = {};
-        if (isCardAnswerType(answerType)) {
+        if (answerType === "job_income") {
+          // 직업+소득 한 화면 → 답변 하나로. 예: "직장인 · 월 250만원"
+          const opts = (b.content?.options as { label?: string; value?: string }[]) ?? [];
+          const o = opts[(choices[i] ?? [])[0]];
+          value = o ? jobIncomeAnswer(o.label ?? "", o.value ?? "", values[`s${i}`] ?? "", b.content?.unit as string | undefined) : "";
+        } else if (isCardAnswerType(answerType)) {
           const opts = (b.content?.options as { label?: string; saveAs?: string }[]) ?? [];
           // 방문자에게 보인 라벨이 아니라 선택지의 DB 저장값(없으면 라벨)으로 접수한다.
           value = (choices[i] ?? []).map((oi) => choiceSaveValue(opts[oi]?.label, opts[oi]?.saveAs, oi)).join(", ");
@@ -196,7 +207,10 @@ export function PublicFormView({
       const choiceBlocks = sorted.filter((b) => b.blockType === "CHOICE");
       for (let i = 0; i < choiceBlocks.length; i++) {
         const b = choiceBlocks[i];
-        if (isCardAnswerType(stepAnswerType(b))) {
+        if (stepAnswerType(b) === "job_income") {
+          const e = jobIncomeError(jobValueAt(b, choices[i]), values[`s${i}`] ?? "", b.content?.required === true);
+          if (e) return e;
+        } else if (isCardAnswerType(stepAnswerType(b))) {
           const label = (b.content?.question as string) || "질문";
           if (b.content?.required === true && (choices[i] ?? []).length === 0) return `'${label}' 항목을 선택해주세요.`;
         } else {
@@ -246,7 +260,8 @@ export function PublicFormView({
       }
       // 계산기가 붙은 폼은 결과 공개 전 3초 로딩을 거친다(리다이렉트 설정이면 여기까지 오지 않는다).
       // 결과가 없는 종류(정책자금 매칭)는 로딩을 연락처 단계 전에 이미 보여줬으므로 건너뛴다.
-      if (calculator && !calculator.noResult) {
+      // 결과 우선(resultFirst) 계산기는 결과를 이미 보여줬으므로 다시 공개하지 않는다.
+      if (calculator && !calculator.noResult && !resultFirst) {
         setRevealing(true);
         setTimeout(() => setRevealing(false), 3000);
       }
@@ -267,13 +282,22 @@ export function PublicFormView({
   // 계산기: 접수가 끝난 **뒤** 결과를 보여준다(결과를 먼저 보여주면 그것만 보고 나간다).
   // 계산은 이미 끝나 있지만 3초 로딩을 거친다 — 즉시 뜨면 4개 답변으로 뽑은 숫자의 무게가 안 실린다.
   // 결과가 없는 종류(noResult)는 아래 일반 완료 화면(리드폼 완료화면 설정)으로 간다.
-  if (submitted && calculator && calcView && !calculator.noResult) {
+  if (submitted && calculator && calcView && !calculator.noResult && !resultFirst) {
     return revealing ? (
       <CalcLoadingView accentColor={style.accentColor} />
     ) : (
       <div className="calc-result-screen">
         <CalcResultView view={calcView} disclaimer={calculator.disclaimer} accentColor={style.accentColor} />
         <CalcFollowUp text={calculator.followUp} />
+      </div>
+    );
+  }
+  // 결과 우선 계산기: 결과는 이미 봤다 — 폼 완료 화면 + 계산기 후속 안내(상담 전화).
+  if (submitted && calculator && resultFirst) {
+    return (
+      <div className="calc-result-screen">
+        <CompletionView config={form.successConfig} accent={style.accentColor} />
+        {calculator.followUp && <CalcFollowUp text={calculator.followUp} />}
       </div>
     );
   }
@@ -324,6 +348,7 @@ export function PublicFormView({
           calcGate={calculator?.gate ?? null}
           calcPreGateLoading={calculator?.preGateLoading ?? null}
           calcContactStepLabel={calculator?.contactStepLabel ?? "진단 결과"}
+          calcResultFirst={resultFirst}
           verifySlot={verifySlot}
         />
       )}
@@ -480,10 +505,12 @@ function StepFlow(props: {
   calcPreGateLoading: CalculatorDef["preGateLoading"] | null;
   /** 계산기가 있을 때 연락처 단계 진행 표시줄 라벨. */
   calcContactStepLabel: string;
+  /** 마지막 단계에 유도 문구 대신 **결과**를 보여주고 그 아래에서 연락처를 받는다(탕감액 v2). */
+  calcResultFirst: boolean;
   /** 연락처 항목 키(`c{i}`)가 인증 대상이면 그 아래에 붙일 휴대폰 인증 칸. */
   verifySlot: (key: string) => ReactNode;
 }) {
-  const { verifySlot, sorted, contactMessage, contactDescription, consentItems, values, setVal, choices, setChoices, agreed, setAgreed, step, setStep, style, styleConfig, submitLabel, submitting, submitError, onSubmit, calcView, calcGate, calcPreGateLoading, calcContactStepLabel } = props;
+  const { verifySlot, sorted, contactMessage, contactDescription, consentItems, values, setVal, choices, setChoices, agreed, setAgreed, step, setStep, style, styleConfig, submitLabel, submitting, submitError, onSubmit, calcView, calcDisclaimer, calcGate, calcPreGateLoading, calcContactStepLabel, calcResultFirst } = props;
   const choiceBlocks = sorted.filter((b) => b.blockType === "CHOICE");
   const contactBlocks = sorted.filter((b) => b.blockType === "FIELD");
   /**
@@ -511,9 +538,9 @@ function StepFlow(props: {
   // 타이머는 따로 둔다 — 위 effect 에서 정리까지 하면 StrictMode 의 이중 실행 때 타이머만 지워지고 로딩이 안 끝난다.
   useEffect(() => {
     if (!preGateLoading) return;
-    const t = setTimeout(() => setPreGateLoading(false), 3000);
+    const t = setTimeout(() => setPreGateLoading(false), calcPreGateLoading?.durationMs ?? 3000);
     return () => clearTimeout(t);
-  }, [preGateLoading]);
+  }, [preGateLoading, calcPreGateLoading]);
   /**
    * 단일 선택 자동 진행 타이머. step 이 바뀌면(자동 진행 자신이든, "이전"/"다음" 수동 클릭이든)
    * 예약돼 있던 타이머를 정리한다 — 안 그러면 "선택 후 곧장 이전으로 되돌아가기" 같은 경우
@@ -538,6 +565,11 @@ function StepFlow(props: {
     // 선택 표시가 아주 잠깐 눈에 보이도록 최소한의 여유(100ms)만 둔다.
     if (!multi) scheduleAdvance();
   }
+  /** 직업 칩 — 단일 선택이지만 아래 소득 칸을 채워야 하므로 자동으로 넘기지 않는다. */
+  function pickJob(si: number, oi: number) {
+    setStepError("");
+    setChoices((prev) => ({ ...prev, [si]: [oi] }));
+  }
   function scheduleAdvance() {
     if (autoAdvanceTimer.current) clearTimeout(autoAdvanceTimer.current);
     autoAdvanceTimer.current = setTimeout(() => setStep((s) => s + 1), 100);
@@ -552,7 +584,13 @@ function StepFlow(props: {
       setStep((s) => s + 1);
       return;
     }
-    if (isCardAnswerType(stepAnswerType(b))) {
+    if (stepAnswerType(b) === "job_income") {
+      const e = jobIncomeError(jobValueAt(b, choices[step]), values[`s${step}`] ?? "", b.content?.required === true);
+      if (e) {
+        setStepError(e);
+        return;
+      }
+    } else if (isCardAnswerType(stepAnswerType(b))) {
       if (b.content?.required === true && (choices[step] ?? []).length === 0) {
         setStepError("이 항목을 선택해주세요.");
         return;
@@ -603,7 +641,33 @@ function StepFlow(props: {
                   {b.content?.description as string}
                 </p>
               )}
-              {isCardAnswerType(answerType) ? (
+              {answerType === "job_income" ? (
+                <JobIncomeStep
+                  block={b}
+                  step={step}
+                  picked={sel[0]}
+                  onPick={(oi) => pickJob(step, oi)}
+                  income={values[`s${step}`] ?? ""}
+                  onIncome={(v) => {
+                    setStepError("");
+                    setVal(`s${step}`, v);
+                  }}
+                  accent={style.accentColor}
+                />
+              ) : answerType === "number" && (b.content?.unit as string | undefined) ? (
+                // 금액 질문 — 단위("만원")를 칸 안에 크게, 아래 한글 금액(설계 문서 §7).
+                <MoneyInput
+                  id={`fld-${2000 + step}`}
+                  value={values[`s${step}`] ?? ""}
+                  onChange={(v) => {
+                    setStepError("");
+                    setVal(`s${step}`, v);
+                  }}
+                  unit={b.content?.unit as string}
+                  placeholder={(b.content?.placeholder as string) || ""}
+                  accent={style.accentColor}
+                />
+              ) : isCardAnswerType(answerType) ? (
                 <div className="sfr-options">
                   {opts.map((o, i) => (
                     <button key={i} type="button" className={`sfr-opt ${sel.includes(i) ? "sel" : ""}`} style={sel.includes(i) ? { borderColor: style.accentColor, background: `${style.accentColor}1f` } : undefined} onClick={() => toggle(step, i, multi)}>
@@ -635,7 +699,18 @@ function StepFlow(props: {
       ) : (
         <div>
           {/* 계산기: 결과를 보려면 정보를 입력해야 한다 — 결과 먼저 보여주면 리드가 안 남는다. */}
-          {hasCalc && calcGate ? (
+          {hasCalc && calcResultFirst && calcView ? (
+            // 결과 우선: 결과 → (대상이면) 상담 유도 → 연락처 안내. 마케터 안내 문구는 쓰지 않는다.
+            <>
+              <CalcResultView view={calcView} disclaimer={calcDisclaimer} accentColor={style.accentColor} />
+              {calcView.cta?.lead && (
+                <p className="calc-cta-lead" style={{ background: `${style.accentColor}1f`, color: style.accentColor }}>
+                  {calcView.cta.lead}
+                </p>
+              )}
+              {calcView.cta?.contactPrompt && <p className="calc-contact-prompt">{calcView.cta.contactPrompt}</p>}
+            </>
+          ) : hasCalc && calcGate ? (
             <CalcGateView
               // 계산기 기본 문구 대신, 마케터가 '마지막 단계·연락처'에 입력한 상단 안내 문구/설명이
               // 있으면 그걸로 덮어쓴다 — 계산기가 붙어도 이 두 입력이 화면에 반영돼야 한다.
@@ -690,5 +765,75 @@ function SubmitError({ message }: { message: string }) {
     <p className={verify ? "auth-error pv-required-error" : "auth-error"} role="alert">
       {message}
     </p>
+  );
+}
+
+/** 직업+소득 단계에서 고른 직업의 value(없으면 라벨). 미선택이면 undefined. */
+function jobValueAt(block: FormBlock, picked: number[] | undefined): string | undefined {
+  const opts = (block.content?.options as { label?: string; value?: string }[]) ?? [];
+  const o = opts[(picked ?? [])[0]];
+  return o ? o.value ?? o.label : undefined;
+}
+
+/**
+ * 직업 + 월 소득 한 화면(탕감액 v2 2번 질문). 위에 직업 칩, 아래 금액 칸 — 무직이면 금액 칸을 숨긴다
+ * (소득 0 으로 본다). 칩을 골라도 자동으로 넘어가지 않는다: 아래 소득을 마저 넣어야 하기 때문이다.
+ */
+function JobIncomeStep({
+  block,
+  step,
+  picked,
+  onPick,
+  income,
+  onIncome,
+  accent,
+}: {
+  block: FormBlock;
+  step: number;
+  picked: number | undefined;
+  onPick: (oi: number) => void;
+  income: string;
+  onIncome: (digits: string) => void;
+  accent: string;
+}) {
+  const opts = (block.content?.options as { label?: string; value?: string }[]) ?? [];
+  const o = picked == null ? undefined : opts[picked];
+  const noJob = o != null && (o.value ?? o.label) === NO_JOB_VALUE;
+  return (
+    <div>
+      <div className="job-chips" role="radiogroup" aria-label="직업">
+        {opts.map((op, i) => {
+          const sel = picked === i;
+          return (
+            <button
+              key={i}
+              type="button"
+              role="radio"
+              aria-checked={sel}
+              className={`job-chip${sel ? " sel" : ""}`}
+              style={sel ? { borderColor: accent, background: `${accent}1f`, color: accent } : undefined}
+              onClick={() => onPick(i)}
+            >
+              {op.label || `선택지 ${i + 1}`}
+            </button>
+          );
+        })}
+      </div>
+      {!noJob && (
+        <>
+          <label className="job-income-label" htmlFor={`fld-${2000 + step}`}>
+            월 소득 (세후)
+          </label>
+          <MoneyInput
+            id={`fld-${2000 + step}`}
+            value={income}
+            onChange={onIncome}
+            unit={block.content?.unit as string | undefined}
+            placeholder={(block.content?.placeholder as string) || ""}
+            accent={accent}
+          />
+        </>
+      )}
+    </div>
   );
 }

@@ -425,3 +425,161 @@
   border-radius: 4px;
   font-size: var(--fs-xs);
 }
+
+/* ---------- 결과 우선 화면(resultBeforeContact, 2026-12-04) ---------- */
+
+/* 결과 맨 위 제목 — "개인회생 탕감 대상입니다" / "…대상이 아니에요" */
+.calc-result-title {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(20px, 6vw, 24px);
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+/* 큰 숫자 바로 아래 — 예상치일 뿐이라는 안내 */
+.calc-caution {
+  margin: -4px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--muted);
+  text-align: center;
+  word-break: keep-all;
+}
+
+/* 불가 사유 목록 — 걸린 조건만 */
+.calc-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: var(--fs-lg);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.calc-reasons li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.calc-reasons li + li {
+  margin-top: 10px;
+}
+
+.calc-reasons-x {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--amber);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* 결과 아래 상담 유도 강조 한 줄(대상일 때만) */
+.calc-cta-lead {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.55;
+  text-align: center;
+  word-break: keep-all;
+}
+
+/* 연락처 칸 바로 위 안내 */
+.calc-contact-prompt {
+  margin: 18px 0 12px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+/* ---------- 금액 입력칸(MoneyInput) ---------- */
+
+.money-input {
+  margin-top: 12px;
+}
+
+.money-input-box {
+  position: relative;
+}
+
+/* 16px 미만이면 iOS 가 확대한다 — 금액은 크게 보이는 게 목적이라 20px. */
+.money-input .money-input-field {
+  font-size: 20px;
+  font-weight: 700;
+  padding: 14px 72px 14px 18px;
+  text-align: right;
+  border-radius: 12px;
+}
+
+.money-input .money-input-field:focus {
+  border-color: var(--money-accent, var(--green));
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--money-accent, var(--green)) 20%, transparent);
+}
+
+/* 단위 — 입력 글자보다 작지 않게, 진하게. 칸 안 오른쪽에 고정. */
+.money-input-unit {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.money-input-preview {
+  margin: 6px 4px 0;
+  min-height: 1.4em;
+  text-align: right;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* 직업 칩 — 가로로 흘러 줄바꿈. 고르면 자동으로 넘어가지 않는다(아래에 소득 칸이 있다). */
+.job-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.job-chip {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.job-income-label {
+  display: block;
+  margin: 0 0 -4px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text);
+}
