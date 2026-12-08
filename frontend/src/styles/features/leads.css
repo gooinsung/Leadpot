@@ -460,6 +460,7 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
 .ip-body { padding: 16px 18px; }
 .ip-section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px; }
 .ip-section-label:first-child { margin-top: 0; }
+.ip-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .ip-answers { display: flex; flex-direction: column; gap: 6px; }
 .ip-answer { display: flex; gap: 12px; font-size: 14px; }
 .ip-k { min-width: 84px; color: var(--muted); font-weight: 600; flex: none; }
@@ -472,6 +473,7 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
 .ip-note.sys { color: var(--muted); }
 .ip-note-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
 .ip-note-x { margin-left: auto; }
+.ip-note-body { white-space: pre-wrap; word-break: break-word; }
 .ip-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 12px; }
 
 /* 광고주 확인(V33) — "보낸 리드를 광고주가 보기는 했나".

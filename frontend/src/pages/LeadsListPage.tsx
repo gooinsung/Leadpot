@@ -1,4 +1,3 @@
-import { OPTION_FIELD_TYPES, choiceAsField, fieldSaveValues, isMultiPick, type FormBlock } from "@leadpot/public-ui";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Loading } from "../components/Loading";
 import { useNavigate, useParams } from "react-router-dom";
@@ -28,6 +27,8 @@ import {
 import { TopBar } from "../components/TopBar";
 import { AdUrlBuilder } from "../components/AdUrlBuilder";
 import { LeadSidePanel } from "../components/LeadSidePanel";
+import { LeadAnswerFields } from "../components/LeadAnswerFields";
+import { buildAnswerColumns } from "../lib/answerColumns";
 import { Pagination, usePaging } from "../components/Pagination";
 import { leadStatusClass, leadStatusLabel, maskPhone, pickName, pickPhone, summarizeAnswers } from "../lib/leadDisplay";
 import { buildUtmFacets, leadSource, matchesUtm, trackingKeyLabel } from "../lib/tracking";
@@ -35,12 +36,6 @@ import { useSelection } from "../lib/useSelection";
 import { toast } from "../lib/toast";
 
 // ISO 타임스탬프 → KST 기준 YYYY-MM-DD (날짜 범위 필터 비교용)
-/** 수기 등록 입력 모양 — '버튼 선택'은 단일이면 라디오(선택박스), 다중이면 체크박스와 같은 값을 만든다. */
-function manualFieldType(b: FormBlock): string {
-  if (b.fieldType === "button_choice") return isMultiPick(b) ? "checkbox" : "radio";
-  return b.fieldType || "text";
-}
-
 function kstDate(iso: string): string {
   return new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 }
@@ -154,41 +149,7 @@ export function LeadsListPage() {
 
   // 수기 등록 입력칸 목록 — 리드폼의 FIELD·CHOICE 항목(라벨/질문)을 순서대로, 중복 제거.
   // 백엔드 가져오기(importRows)와 같은 규칙(answerColumnLabels)을 프론트에서 그대로 따른다.
-  const manualColumns = useMemo(() => {
-    if (!form) return [] as { label: string; fieldType: string; required: boolean; placeholder?: string; choices?: string[] }[];
-    const seen = new Set<string>();
-    const out: { label: string; fieldType: string; required: boolean; placeholder?: string; choices?: string[] }[] = [];
-    for (const b of form.blocks) {
-      if (b.blockType === "FIELD" && b.label && !seen.has(b.label)) {
-        seen.add(b.label);
-        out.push({
-          label: b.label,
-          fieldType: manualFieldType(b),
-          required: Boolean(b.required),
-          placeholder: b.placeholder || undefined,
-          // 수기 등록도 공개 폼 접수와 같은 값이 들어가게 선택지의 DB 저장값으로 고른다.
-          choices: OPTION_FIELD_TYPES.includes(b.fieldType ?? "") ? fieldSaveValues(b) : undefined,
-        });
-      } else if (b.blockType === "CHOICE") {
-        const q = (b.content?.question as string) || "";
-        if (q && !seen.has(q)) {
-          seen.add(q);
-          // 스텝형 질문도 기본형 항목과 같은 입력으로 — 카드형은 단일=라디오, 다중=체크박스와 같은 값을 만든다.
-          const f = choiceAsField(b);
-          const at = f.fieldType === "single" ? "radio" : f.fieldType === "multi" ? "checkbox" : manualFieldType(f);
-          const list = fieldSaveValues(f);
-          out.push({
-            label: q,
-            fieldType: at,
-            required: Boolean(f.required),
-            placeholder: f.placeholder || undefined,
-            choices: OPTION_FIELD_TYPES.includes(at) ? list : undefined,
-          });
-        }
-      }
-    }
-    return out;
-  }, [form]);
+  const manualColumns = useMemo(() => (form ? buildAnswerColumns(form.blocks) : []), [form]);
 
   function openManual() {
     setManualValues({});
@@ -502,62 +463,11 @@ export function LeadsListPage() {
                 <Loading />
               ) : (
                 <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-                  {manualColumns.map((c) => (
-                    <div key={c.label} className="field">
-                      <label>
-                        {c.label}
-                        {c.required && <span style={{ color: "var(--danger, #e53e3e)" }}> *</span>}
-                      </label>
-                      {c.fieldType === "checkbox" && c.choices && c.choices.length > 0 ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                          {c.choices.map((choice) => {
-                            // 공개 폼과 같은 형식 — 고른 라벨을 선택지 순서대로 ", " 로 잇는다.
-                            const picked = (manualValues[c.label] ?? "").split(", ").filter(Boolean);
-                            return (
-                              <label key={choice} className="fr-check">
-                                <input
-                                  type="checkbox"
-                                  checked={picked.includes(choice)}
-                                  onChange={(e) => {
-                                    const next = c.choices!.filter((x) => (x === choice ? e.target.checked : picked.includes(x)));
-                                    setManualValues((v) => ({ ...v, [c.label]: next.join(", ") }));
-                                  }}
-                                />{" "}
-                                {choice}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      ) : (c.fieldType === "select" || c.fieldType === "radio") && c.choices && c.choices.length > 0 ? (
-                        <select
-                          className="input"
-                          value={manualValues[c.label] ?? ""}
-                          onChange={(e) => setManualValues((v) => ({ ...v, [c.label]: e.target.value }))}
-                        >
-                          <option value="">선택 안 함</option>
-                          {c.choices.map((choice) => (
-                            <option key={choice} value={choice}>{choice}</option>
-                          ))}
-                        </select>
-                      ) : c.fieldType === "textarea" ? (
-                        <textarea
-                          className="input"
-                          rows={2}
-                          value={manualValues[c.label] ?? ""}
-                          placeholder={c.placeholder}
-                          onChange={(e) => setManualValues((v) => ({ ...v, [c.label]: e.target.value }))}
-                        />
-                      ) : (
-                        <input
-                          className="input"
-                          type={c.fieldType === "email" ? "email" : c.fieldType === "date" ? "date" : c.fieldType === "number" ? "number" : c.fieldType === "tel" ? "tel" : "text"}
-                          value={manualValues[c.label] ?? ""}
-                          placeholder={c.placeholder}
-                          onChange={(e) => setManualValues((v) => ({ ...v, [c.label]: e.target.value }))}
-                        />
-                      )}
-                    </div>
-                  ))}
+                  <LeadAnswerFields
+                    columns={manualColumns}
+                    values={manualValues}
+                    onChange={(label, value) => setManualValues((v) => ({ ...v, [label]: value }))}
+                  />
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>

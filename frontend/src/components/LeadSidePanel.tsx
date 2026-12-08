@@ -13,6 +13,7 @@ import {
   ackOutboundWebhook,
   getForm,
   updateLeadStatus,
+  updateLeadAnswers,
   updateLeadTags,
   ApiError,
   type AsRequest,
@@ -24,7 +25,9 @@ import {
 import { leadStatusClass, pickName, pickPhone } from "../lib/leadDisplay";
 import { TRACKING_KEY_LABELS, trackingKeyLabel } from "../lib/tracking";
 import { useAuth } from "../lib/authContext";
-import { publicSiteUrl } from "@leadpot/public-ui";
+import { publicSiteUrl, type FormBlock } from "@leadpot/public-ui";
+import { LeadAnswerFields } from "./LeadAnswerFields";
+import { buildAnswerColumns, type LeadAnswerColumn } from "../lib/answerColumns";
 
 /** 확신 등급 배지 문구(V33). 등급 정의는 api/client.ts 의 AdvertiserActivityLevel 참고. */
 const ADV_LEVEL_LABEL: Record<string, string> = {
@@ -99,6 +102,10 @@ export function LeadSidePanel({
   const [advOpen, setAdvOpen] = useState(false);
   // 이 리드의 리드폼에 외부 API 전달이 켜져 있는지 — 한 번도 전송 안 된 리드에 [지금 전송]을 띄울지 판단한다.
   const [outboundEnabled, setOutboundEnabled] = useState(false);
+  // 답변 수정 — 입력칸은 이 리드의 리드폼 항목에서 만든다(선택형은 선택형 그대로).
+  const [formBlocks, setFormBlocks] = useState<FormBlock[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [editValues, setEditValues] = useState<Record<string, string>>({});
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -118,6 +125,7 @@ export function LeadSidePanel({
       setOutboundEnabled(false);
       getForm(l.formId)
         .then((f) => {
+          setFormBlocks(f.blocks);
           const c = f.settingsConfig;
           setOutboundEnabled(c?.outboundWebhookEnabled === true && !!(c?.outboundWebhookUrl as string | undefined)?.trim());
         })
@@ -134,6 +142,8 @@ export function LeadSidePanel({
   useEffect(() => {
     setMemo("");
     setTagInput("");
+    setEditing(false);
+    setFormBlocks([]);
     setAdvOpen(false);
     reload();
   }, [reload]);
@@ -214,6 +224,53 @@ export function LeadSidePanel({
     }
   }
 
+  /**
+   * 수정 입력칸 — 리드에 남은 답변 순서대로(지금 폼 항목이면 그 입력형, 폼에서 지워진 항목이면 글자 입력),
+   * 그 뒤에 접수 이후 폼에 새로 생긴 항목. 계산기 결과(calc)는 사람이 고치는 값이 아니라 뺀다.
+   */
+  function editColumns(): LeadAnswerColumn[] {
+    if (!lead) return [];
+    const formCols = buildAnswerColumns(formBlocks);
+    const byLabel = new Map(formCols.map((c) => [c.label, c]));
+    const out: LeadAnswerColumn[] = [];
+    const seen = new Set<string>();
+    for (const a of lead.answers) {
+      if (!a.label || seen.has(a.label) || a.fieldType === "calc") continue;
+      seen.add(a.label);
+      out.push(byLabel.get(a.label) ?? { label: a.label, fieldType: a.fieldType === "textarea" ? "textarea" : "text", required: false });
+    }
+    for (const c of formCols) if (!seen.has(c.label)) out.push(c);
+    return out;
+  }
+
+  function startEdit() {
+    if (!lead) return;
+    const v: Record<string, string> = {};
+    for (const a of lead.answers) {
+      if (a.label && a.fieldType !== "calc" && !(a.label in v)) v[a.label] = a.value ?? "";
+    }
+    setEditValues(v);
+    setError("");
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (!lead || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await updateLeadAnswers(lead.id, editValues);
+      setLead(updated);
+      setEditing(false);
+      onChanged?.(updated);
+      listLeadNotes(lead.id).then(setNotes).catch(() => {});
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "수정에 실패했습니다. 입력값을 확인해주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveTags(next: string[]) {
     if (!lead) return;
     setBusy(true);
@@ -277,13 +334,42 @@ export function LeadSidePanel({
 
   const answersSection = lead && (
     <div className="card card-pad ip-answers">
-      <div className="ip-section-label" style={{ marginTop: 0 }}>답변</div>
-      {lead.answers.map((a, i) => (
-        <div key={`${a.label}-${i}`} className="ip-answer">
-          <span className="ip-k">{a.label}</span>
-          <span className="ip-v">{a.value || "-"}</span>
-        </div>
-      ))}
+      <div className="ip-section-head">
+        <div className="ip-section-label" style={{ marginTop: 0, marginBottom: 0 }}>답변</div>
+        {!editing && (
+          <button className="btn btn-ghost btn-sm" onClick={startEdit} disabled={busy || formBlocks.length === 0}>
+            수정
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <>
+          <LeadAnswerFields
+            columns={editColumns()}
+            values={editValues}
+            disabled={busy}
+            onChange={(label, value) => setEditValues((v) => ({ ...v, [label]: value }))}
+          />
+          <p className="dash-sub" style={{ margin: "2px 0 0", fontSize: 12 }}>
+            바뀐 내용은 아래 이력에 남습니다(마케터만 보임). 구글시트·외부 API 로는 다시 보내지 않습니다.
+          </p>
+          <div className="ip-actions">
+            <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(false); setError(""); }} disabled={busy}>
+              취소
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={saveEdit} disabled={busy}>
+              {busy ? "저장 중…" : "저장"}
+            </button>
+          </div>
+        </>
+      ) : (
+        lead.answers.map((a, i) => (
+          <div key={`${a.label}-${i}`} className="ip-answer">
+            <span className="ip-k">{a.label}</span>
+            <span className="ip-v">{a.value || "-"}</span>
+          </div>
+        ))
+      )}
     </div>
   );
 
@@ -595,7 +681,7 @@ export function LeadSidePanel({
                   <button className="tag-x ip-note-x" onClick={() => removeNote(n.id)} aria-label="메모 삭제">×</button>
                 )}
               </span>
-              <div>{n.body}</div>
+              <div className="ip-note-body">{n.body}</div>
             </li>
           ))}
         </ul>
