@@ -180,6 +180,16 @@ public class LeadController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * 리드 답변 수정(마케터 전용). body: {"라벨":"값", ...} — 보낸 항목만 바뀐다.
+     * 바뀐 내용은 마케터 전용 자동 이력으로 남고, 구글시트·외부 API 로는 다시 보내지 않는다.
+     */
+    @PutMapping("/{id}/answers")
+    public LeadResponse updateAnswers(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+            @RequestBody Map<String, String> answers) {
+        return leadService.updateAnswers(userId(jwt), id, answers);
+    }
+
     /** 리드 태그 교체. body: {"tags": ["VIP", ...]} */
     @PutMapping("/{id}/tags")
     public LeadResponse updateTags(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
