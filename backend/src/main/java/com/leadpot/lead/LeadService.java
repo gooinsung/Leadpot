@@ -1274,6 +1274,107 @@ public class LeadService {
         return LeadResponse.from(lead);
     }
 
+    /**
+     * 리드 답변 수정(2026-12-08, 사용자 요청) — 마케터가 리드 상세에서 이름·연락처·선택 항목 등을 고친다.
+     * body 는 라벨→값(수기 등록과 같은 모양). 본인 리드폼만.
+     *
+     * <ul>
+     * <li>지금 리드폼에 있는 항목은 수기 등록과 같은 규칙(필수·형식)으로 검사한다.
+     * <li>접수 뒤 폼에서 지워진 항목도 리드에 남아 있으면 고칠 수 있다(형식 검사 없이 글자 그대로).
+     * <li>계산기 결과(fieldType=calc)는 사람이 고치는 값이 아니므로 바꾸지 않는다.
+     * <li>접수 뒤 폼에 새로 생긴 항목은 값을 넣었을 때만 덧붙인다.
+     * <li>바뀐 내용은 마케터 전용 자동 이력(SYSTEM)에 '항목: 전 → 후'로 남긴다.
+     * <li>연락처(tel) 값이 바뀌면 '휴대폰 인증' 표시를 끈다 — 인증은 접수 때 번호에 대한 것이다.
+     * <li>구글시트·외부 API 로는 다시 보내지 않는다(사용자 결정).
+     * </ul>
+     */
+    @Transactional
+    public LeadResponse updateAnswers(Long ownerId, Long leadId, Map<String, String> valuesByLabel) {
+        Lead lead = requireOwnedLead(ownerId, leadId);
+        if (lead.getDeletedAt() != null) {
+            throw new InvalidSubmissionException("휴지통에 있는 리드는 수정할 수 없습니다. 먼저 복원해주세요.");
+        }
+        Map<String, String> in = valuesByLabel == null ? Map.of() : valuesByLabel;
+        ColumnMeta meta = columnMeta(formService.get(ownerId, lead.getFormId()));
+
+        List<Map<String, Object>> next = new ArrayList<>();
+        List<String> changes = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        boolean telChanged = false;
+        for (Map<String, Object> a : lead.getAnswers() == null ? List.<Map<String, Object>>of() : lead.getAnswers()) {
+            String label = str(a.get("label"));
+            Map<String, Object> copy = new LinkedHashMap<>(a);
+            next.add(copy);
+            if (label.isBlank() || !seen.add(label) || "calc".equals(str(a.get("fieldType")))
+                    || !in.containsKey(label)) {
+                continue;
+            }
+            String type = meta.cols().contains(label)
+                    ? meta.typeByLabel().getOrDefault(label, "text")
+                    : str(a.get("fieldType"));
+            String v = validatedEdit(meta, label, type, in.get(label));
+            String before = str(a.get("value"));
+            if (!v.equals(before)) {
+                copy.put("value", v);
+                // 접수 때 값에서 떼어 둔 조각(주소·상세주소·주소 조각·라디오 묶음 답)은 고친 값과 어긋나므로 지운다 —
+                // 외부 API 재전송은 이 키가 없으면 value 로 대신한다(옛 리드와 같은 경로).
+                copy.keySet().removeAll(DERIVED_ANSWER_KEYS);
+                changes.add(label + ": " + shown(before) + " → " + shown(v));
+                telChanged |= "tel".equals(type);
+            }
+        }
+        // 접수 뒤 폼에 추가된 항목 — 값을 넣었을 때만 덧붙인다(폼 순서대로).
+        for (String c : meta.cols()) {
+            if (seen.contains(c)) {
+                continue;
+            }
+            String type = meta.typeByLabel().getOrDefault(c, "text");
+            String v = validatedEdit(meta, c, type, in.get(c));
+            if (v.isBlank()) {
+                continue;
+            }
+            Map<String, Object> a = new LinkedHashMap<>();
+            a.put("label", c);
+            a.put("fieldType", type);
+            a.put("value", v);
+            if (meta.varKeyByLabel().get(c) != null) {
+                a.put("varKey", meta.varKeyByLabel().get(c));
+            }
+            next.add(a);
+            changes.add(c + ": " + shown("") + " → " + shown(v));
+            telChanged |= "tel".equals(type);
+        }
+
+        if (changes.isEmpty()) {
+            return LeadResponse.from(lead);
+        }
+        lead.setAnswers(next);
+        if (telChanged) {
+            lead.setPhoneVerified(false);
+        }
+        leadNoteRepository.save(new LeadNote(lead.getId(), ownerId, LeadNote.KIND_SYSTEM,
+                "리드 수정\n" + String.join("\n", changes)));
+        return LeadResponse.from(lead);
+    }
+
+    /** 답변 값에서 파생된 키 — 값을 고치면 함께 지운다. */
+    private static final java.util.Set<String> DERIVED_ANSWER_KEYS =
+            java.util.Set.of("address", "addressDetail", "addressParts", "groupAnswers");
+
+    /** 수정값 검사 — 지금 폼에 있는 항목만 필수 검사, 형식은 입력형 기준. 앞뒤 공백은 지운다. */
+    private String validatedEdit(ColumnMeta meta, String label, String type, String raw) {
+        String v = str(raw).trim();
+        if (meta.cols().contains(label) && Boolean.TRUE.equals(meta.requiredByLabel().get(label)) && v.isBlank()) {
+            throw new InvalidSubmissionException("'" + label + "' 필수 항목이 비어 있습니다.");
+        }
+        checkFormat(type, v, label);
+        return v;
+    }
+
+    private static String shown(String v) {
+        return v == null || v.isBlank() ? "(없음)" : v;
+    }
+
     private static String columnLabel(FormBlockDto b) {
         if (b.blockType() == com.leadpot.form.BlockType.CHOICE) {
             Object q = b.content() == null ? null : b.content().get("question");

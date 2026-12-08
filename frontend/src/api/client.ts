@@ -876,6 +876,14 @@ export function getLead(id: number): Promise<Lead> {
 }
 
 /** 리드 태그 교체. */
+/**
+ * 리드 답변 수정(마케터 전용) — 라벨→값. 보낸 항목만 바뀌고, 바뀐 내용은 자동 이력(마케터 전용)에 남는다.
+ * 구글시트·외부 API 로는 다시 보내지 않는다.
+ */
+export function updateLeadAnswers(id: number, answers: Record<string, string>): Promise<Lead> {
+  return request<Lead>(`/api/leads/${id}/answers`, { method: "PUT", body: answers });
+}
+
 export function updateLeadTags(id: number, tags: string[]): Promise<Lead> {
   return request<Lead>(`/api/leads/${id}/tags`, { method: "PUT", body: { tags } });
 }
