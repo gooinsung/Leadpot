@@ -1,13 +1,22 @@
 # docs/PROGRESS.md — 이어서 작업하는 지점 (RESUME HERE)
 
 > **이 파일만 보면 "어디서부터 이어서 하면 되는지" 알 수 있다.**
-> 규칙: 작업을 멈추거나 / 단계가 끝나거나 / 세션을 마칠 때 **이 파일을 갱신하고 커밋**한다. (CLAUDE.md의 진행 기록 규칙 참고)
+> 규칙: 작업을 멈추거나 / 단계가 끝나거나 / 세션을 마칠 때 **이 파일을 갱신하고 커밋**한다. (AGENTS.md의 진행 기록 규칙 참고 — 옛 CLAUDE.md)
 > 상세 로드맵은 [ROADMAP.md](ROADMAP.md).
 
 ---
 
 ## 📍 지금 위치
 
+- **✅ 개발 환경 이전: Claude Code 클라우드 → OpenAI Codex 클라우드 (2026-12-11, 사용자 요청, 브랜치 `claude/upbeat-curie-wbi73g`)**:
+  - 작업 규칙 `CLAUDE.md` → **`AGENTS.md`** 로 이름 변경(Codex 가 읽는 파일). `CLAUDE.md` 는 `@AGENTS.md` 한 줄만 남겨 Claude 에서도 동작.
+    AGENTS.md 에 §11 'AI 에이전트 작업 방식'(브랜치→확인→PROGRESS→승인 후 병합=배포, 완료 보고 형식 등) 추가.
+  - [CODEX-MIGRATION.md](CODEX-MIGRATION.md): 옮겨진 것·옮겨지지 않는 것, **Codex 환경 설정값**(셋업 스크립트·인터넷 허용 도메인·런타임 버전),
+    `main` 에 안 들어간 브랜치 16개 목록.
+  - [history/](history/README.md): Claude 클라우드 세션 67개 목록·결과 요약·멈춘 채 남은 결정(대화 원문은 옮기지 않음 — 사용자 결정).
+  - 검증: 셋업 스크립트 두 줄(`npm ci`, `./gradlew testClasses`)을 이 환경에서 실행해 성공(약 20초 + 1분 15초).
+  - **⏭️ 사용자 할 일**: Codex 에서 GitHub 연결 → 환경 생성 → CODEX-MIGRATION.md §2 값 입력 → §3 첫 메시지로 이어받기 확인.
+  - 확인 못 한 것: Codex 쪽 설정 화면·Playwright 설치 줄은 Codex 에서 실행해보지 않았다.
 - **✅ 리드 수정 기능 (2026-12-08, 사용자 요청, 브랜치 `claude/optimistic-volta-3qs5el`)**:
   - 리드 상세(통합 인박스 pane·리드폼별 목록 서랍)의 '답변' 카드에 **[수정]** 버튼 → 항목별 입력칸 → [저장]/[취소].
     입력칸은 수기 등록과 같은 컴포넌트를 쓴다 — **선택형은 선택형으로**(단일 선택=선택박스, 다중 선택=체크박스, 스텝형 카드 질문 포함),
