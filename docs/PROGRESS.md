@@ -14,6 +14,7 @@
   - [CODEX-MIGRATION.md](CODEX-MIGRATION.md): 옮겨진 것·옮겨지지 않는 것, **Codex 환경 설정값**(셋업 스크립트·인터넷 허용 도메인·런타임 버전),
     `main` 에 안 들어간 브랜치 16개 목록.
   - [history/](history/README.md): Claude 클라우드 세션 67개 목록·결과 요약·멈춘 채 남은 결정(대화 원문은 옮기지 않음 — 사용자 결정).
+  - [SERVER-ENV.md](SERVER-ENV.md)(12-13): 운영 서버 구성·Railway 변수 이름 전체(솔라피 등 문서에 없던 7개 포함)·빌드 변수·GitHub 시크릿·값 저장 위치. 값은 적지 않음.
   - 검증: 셋업 스크립트 두 줄(`npm ci`, `./gradlew testClasses`)을 이 환경에서 실행해 성공(약 20초 + 1분 15초).
   - **⏭️ 사용자 할 일**: Codex 에서 GitHub 연결 → 환경 생성 → CODEX-MIGRATION.md §2 값 입력 → §3 첫 메시지로 이어받기 확인.
   - 확인 못 한 것: Codex 쪽 설정 화면·Playwright 설치 줄은 Codex 에서 실행해보지 않았다.

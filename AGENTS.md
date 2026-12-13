@@ -8,6 +8,7 @@
 > 📦 **2026-12-11 Claude Code 클라우드 → OpenAI Codex 클라우드 이전.** 원래 이름은 `CLAUDE.md` 였고, 다른 문서에서
 > "CLAUDE.md §6-6" 처럼 가리키는 절 번호는 **이 문서의 같은 절**이다(`CLAUDE.md` 는 이 파일을 불러오는 한 줄짜리로 남겨둠).
 > 이전 내역·Codex 환경 설정·옮겨지지 않는 것은 [docs/CODEX-MIGRATION.md](docs/CODEX-MIGRATION.md).
+> 운영 서버 구성·설정값 이름·값이 저장된 곳은 [docs/SERVER-ENV.md](docs/SERVER-ENV.md) 한 장에 모아뒀다.
 
 - **서비스명**: Leadpot (리드팟)
 - **저장소**: https://github.com/gooinsung/Leadpot
@@ -383,6 +384,7 @@ MVP까지가 Phase 0~3. 이후 단계적 확장.
 - **DB 마이그레이션**: Flyway(`backend/src/main/resources/db/migration/V*.sql`). 번호는 마지막 번호 다음으로, 이미 배포된
   파일은 고치지 않는다.
 - **시크릿**: Railway Variables·GitHub Actions 시크릿·Cloudflare 변수에만 둔다. 에이전트 환경 변수나 코드에 넣지 않는다.
+  새 설정값을 추가하면 [docs/SERVER-ENV.md](docs/SERVER-ENV.md) §2 표에도 한 줄 넣고, 사용자에게 Railway 에 넣을 이름을 알린다.
 - **광고 정책**: 가짜 마감 임박·가짜 신청자 토스트처럼 사실이 아닌 긴급성 문구는 광고 심사(특히 구글) 위반 소지가 있다는 점을
   사용자에게 알리고 결정을 받는다(과거 세션에서 반복된 논의 — docs/history 참고).
 

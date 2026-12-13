@@ -18,6 +18,7 @@
 | 개발 환경 설정(인터넷 허용 도메인·셋업 스크립트) | Claude 환경 설정 | 아래 §2 값을 Codex 환경에 **사용자가 직접 입력** | ⏭️ 사용자 |
 | 배포(Cloudflare Pages·Workers, Railway) | GitHub Actions · Railway | **바뀌는 것 없음** — 에이전트와 무관하게 `main` 병합 시 자동 배포 | ✅ 그대로 |
 | 시크릿(Cloudflare 토큰·Railway Variables 등) | GitHub 시크릿 · Railway · Cloudflare | **바뀌는 것 없음.** Claude 환경에는 시크릿이 하나도 없었다 | ✅ 그대로 |
+| 운영 서버 정보(구성·도메인·설정값 이름·값 저장 위치) | 여러 문서에 흩어져 있었음 | **[SERVER-ENV.md](SERVER-ENV.md) 한 장으로 정리**(값은 적지 않음) | ✅ 이 커밋 |
 | Claude 전용 연결 기능(MCP 커넥터) | Claude 계정 | 옮길 수 없음 — §4 | ⚠️ 해당 없음 |
 
 ---
