@@ -16,7 +16,7 @@
 
 ## 문서 (먼저 읽기)
 
-- [CLAUDE.md](CLAUDE.md) — 작업 규칙 (이어받기 시작점)
+- [AGENTS.md](AGENTS.md) — 작업 규칙 (이어받기 시작점, Codex·Claude 공통. `CLAUDE.md` 는 이 파일을 불러오기만 함)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 1차 범위 + Phase 로드맵 + **진행상황**
 - [docs/SPEC.md](docs/SPEC.md) — 서비스 기능 명세 + 데이터 모델
 - [docs/FEATURES.md](docs/FEATURES.md) — 디비카트 전체 기능 카탈로그
