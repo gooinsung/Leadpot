@@ -8,6 +8,11 @@
 
 ## 📍 지금 위치
 
+- **✅ PC 공개 랜딩 본문 폭 확대 (2026-12-15)**
+  - 공용 `packages/public-ui/src/styles/features/landing.css`에서 화면 너비 768px 이상일 때 본문과 하단 고정 CTA, 편집기 iframe 본문을 최대 800px로 가운데 정렬한다. 768px 미만은 최대 480px을 유지한다. 모달과 전체화면 폼 폭은 그대로다.
+  - 관리자·렌더러 빌드와 공용 UI 테스트 160건 통과. 로컬 테스트 데이터로 Chromium에서 320~1920px 13개 너비의 본문·이미지·전체 폭 HTML·고정 CTA 정렬과 가로 넘침, 오버레이 열기, 관리자 미리보기(375·1280px)를 확인했다.
+  - 다음 확인 항목은 배포 후 `balis.leadpot.kr/102`의 개별 HTML 폭 제한과 `hanbangnet.dbcart.net`의 실제 PC 폭 비교다. 작업 환경에서 두 도메인 모두 접속이 제한됐다.
+
 - **✅ 개발 환경 이전: Claude Code 클라우드 → OpenAI Codex 클라우드 (2026-12-11, 사용자 요청, 브랜치 `claude/upbeat-curie-wbi73g`)**:
   - 작업 규칙 `CLAUDE.md` → **`AGENTS.md`** 로 이름 변경(Codex 가 읽는 파일). `CLAUDE.md` 는 `@AGENTS.md` 한 줄만 남겨 Claude 에서도 동작.
     AGENTS.md 에 §11 'AI 에이전트 작업 방식'(브랜치→확인→PROGRESS→승인 후 병합=배포, 완료 보고 형식 등) 추가.
