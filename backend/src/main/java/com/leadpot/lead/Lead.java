@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -13,6 +12,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 /**
@@ -115,7 +115,6 @@ public class Lead {
     @Column(name = "lead_value")
     private Long leadValue;
 
-    @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -349,6 +348,16 @@ public class Lead {
 
     public void setTags(List<String> tags) {
         this.tags = tags;
+    }
+
+    // 수기 등록에서 지정한 접수 시각만 보존하고, 일반 접수·가져오기는 저장 시각을 사용한다.
+    @PrePersist
+    void defaultCreatedAt() {
+        if (createdAt == null) createdAt = Instant.now();
+    }
+
+    void setManualSubmittedAt(Instant submittedAt) {
+        this.createdAt = submittedAt;
     }
 
     public Instant getCreatedAt() {

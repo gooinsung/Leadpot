@@ -28,6 +28,7 @@ import com.leadpot.lead.dto.InboxResponse;
 import com.leadpot.lead.dto.LeadExportRequest;
 import com.leadpot.lead.dto.LeadNoteResponse;
 import com.leadpot.lead.dto.LeadResponse;
+import com.leadpot.lead.dto.ManualLeadRequest;
 import com.leadpot.lead.dto.UtmFacet;
 
 /** 리드 조회·관리 API (로그인 필요, 본인 리드폼의 리드만 K5). */
@@ -398,7 +399,14 @@ public class LeadController {
     @PostMapping("/manual")
     public LeadResponse manualCreate(@AuthenticationPrincipal Jwt jwt, @RequestParam Long formId,
             @RequestBody Map<String, String> answers) {
-        return leadService.manualCreate(userId(jwt), formId, answers);
+        return leadService.manualCreate(userId(jwt), formId, answers, null);
+    }
+
+    /** 기존 라벨→값 API와 구분해 시스템 값을 답변으로 오인하지 않게 한다. */
+    @PostMapping("/manual/with-system-values")
+    public LeadResponse manualCreateWithSystemValues(@AuthenticationPrincipal Jwt jwt, @RequestParam Long formId,
+            @RequestBody ManualLeadRequest request) {
+        return leadService.manualCreate(userId(jwt), formId, request.answers(), request.systemValues());
     }
 
     private Long userId(Jwt jwt) {
