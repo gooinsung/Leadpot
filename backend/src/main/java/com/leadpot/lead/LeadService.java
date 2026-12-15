@@ -1,9 +1,12 @@
 package com.leadpot.lead;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,6 +28,7 @@ import com.leadpot.form.dto.FormResponse;
 import com.leadpot.form.dto.FormSummary;
 import com.leadpot.integration.NotificationService;
 import com.leadpot.ipblock.IpBlockService;
+import com.leadpot.ipblock.IpMatcher;
 import com.leadpot.ipblock.SiteIpBlockHit;
 import com.leadpot.ipblock.SiteIpBlockService;
 import com.leadpot.lead.dto.ImportResult;
@@ -32,6 +36,7 @@ import com.leadpot.lead.dto.InboxResponse;
 import com.leadpot.lead.dto.LeadNoteResponse;
 import com.leadpot.lead.dto.LeadResponse;
 import com.leadpot.lead.dto.LeadSubmitRequest;
+import com.leadpot.lead.dto.ManualLeadRequest;
 import com.leadpot.lead.dto.UtmFacet;
 
 /** 리드 수집(공개 제출) + 조회(본인 리드폼만 K5). */
@@ -125,12 +130,9 @@ public class LeadService {
         // 상태는 엔티티 기본값(NEW). 변경은 LeadStatusService 단일 관문으로만 한다(V29).
         lead.setPhoneVerified(phoneVerified);
         lead.setSubmitterIp(cut(visitor.ip(), 64));
-        lead.setUserAgent(cut(visitor.userAgent(), 1024));
+        applyUserAgent(lead, visitor.userAgent());
         lead.setReferer(cut(visitor.referer(), 1024));
         lead.setLanguage(cut(visitor.language(), 40));
-        lead.setDevice(UserAgentParser.device(visitor.userAgent()));
-        lead.setOs(UserAgentParser.os(visitor.userAgent()));
-        lead.setBrowser(UserAgentParser.browser(visitor.userAgent()));
 
         leadRepository.save(lead);
 
@@ -1259,7 +1261,8 @@ public class LeadService {
      * 실제 접수({@link #submit})와 달리 <b>알림(마케터·광고주)을 보내지 않는다</b> — 사용자 요구사항.
      */
     @Transactional
-    public LeadResponse manualCreate(Long ownerId, Long formId, Map<String, String> answersByLabel) {
+    public LeadResponse manualCreate(Long ownerId, Long formId, Map<String, String> answersByLabel,
+            ManualLeadRequest.SystemValues systemValues) {
         FormResponse form = formService.get(ownerId, formId); // 소유권 확인(아니면 404)
         ColumnMeta meta = columnMeta(form);
         List<Map<String, Object>> answers = buildAnswers(meta, answersByLabel == null ? Map.of() : answersByLabel);
@@ -1270,8 +1273,65 @@ public class LeadService {
         lead.setCategory(form.category()); // 분야 도장(V35) — 접수와 같은 규칙
         lead.setLeadValue(com.leadpot.form.LeadValues.of(form.settingsConfig())); // 가치 도장(V44)
         lead.setGroupTag("manual");
+        if (systemValues != null) applyManualSystemValues(lead, systemValues);
         leadRepository.save(lead);
         return LeadResponse.from(lead);
+    }
+
+    private static void applyUserAgent(Lead lead, String ua) {
+        lead.setUserAgent(cut(ua, 1024));
+        lead.setDevice(UserAgentParser.device(ua));
+        lead.setOs(UserAgentParser.os(ua));
+        lead.setBrowser(UserAgentParser.browser(ua));
+    }
+
+    private static void applyManualSystemValues(Lead lead, ManualLeadRequest.SystemValues values) {
+        String ip = str(values.ip()).strip();
+        if (!ip.isEmpty()) {
+            // 차단 설정과 달리 단일 주소만 허용한다. IPv4 축약 표기도 제외한다.
+            if (ip.length() > 64 || (!ip.contains(":") && !ip.matches("[0-9]{1,3}([.][0-9]{1,3}){3}"))
+                    || ip.contains("/") || !IpMatcher.isValid(ip)) {
+                throw new InvalidSubmissionException("접속 IP는 IPv4 또는 IPv6 주소로 입력해주세요.");
+            }
+            lead.setSubmitterIp(ip);
+        }
+        String submittedAt = str(values.submittedAt()).strip();
+        if (!submittedAt.isEmpty()) {
+            try {
+                LocalDateTime time = LocalDateTime.parse(submittedAt);
+                if (time.getYear() < 1 || time.getYear() > 9999) {
+                    throw new InvalidSubmissionException("접수 연도를 확인해주세요.");
+                }
+                lead.setManualSubmittedAt(time.atZone(KST).toInstant());
+            } catch (DateTimeParseException e) {
+                throw new InvalidSubmissionException("접수 시각을 한국 시간으로 입력해주세요.");
+            }
+        }
+        String ua = str(values.userAgent()).strip();
+        if (!ua.isEmpty()) {
+            if (ua.length() > 1024 || ua.chars().anyMatch(Character::isISOControl)) {
+                throw new InvalidSubmissionException("User-Agent는 1,024자 이내의 한 줄로 입력해주세요.");
+            }
+            applyUserAgent(lead, ua);
+        }
+        String referer = str(values.referer()).strip();
+        if (!referer.isEmpty()) {
+            if (referer.length() > 1024 || !isHttpReferer(referer)) {
+                throw new InvalidSubmissionException("유입 경로는 http:// 또는 https://로 시작하는 1,024자 이내의 주소를 입력해주세요.");
+            }
+            lead.setReferer(referer);
+        }
+    }
+
+    // 리드 상세에서 유입 경로가 클릭 가능한 링크로 표시된다.
+    private static boolean isHttpReferer(String value) {
+        try {
+            URI url = URI.create(value);
+            return url.getHost() != null && ("https".equalsIgnoreCase(url.getScheme())
+                    || "http".equalsIgnoreCase(url.getScheme()));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /**

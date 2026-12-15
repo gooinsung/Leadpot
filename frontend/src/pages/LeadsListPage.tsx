@@ -156,11 +156,16 @@ export function LeadsListPage() {
     setManualOpen(true);
   }
 
-  async function submitManual() {
+  async function submitManual(data: FormData) {
     if (manualBusy) return;
     setManualBusy(true);
     try {
-      await createManualLead(formId, manualValues);
+      await createManualLead(formId, manualValues, {
+        ip: String(data.get("ip") ?? ""),
+        submittedAt: String(data.get("submittedAt") ?? ""),
+        userAgent: String(data.get("userAgent") ?? ""),
+        referer: String(data.get("referer") ?? ""),
+      });
       setManualOpen(false);
       setManualValues({});
       toast.success("리드를 등록했습니다.");
@@ -450,7 +455,11 @@ export function LeadsListPage() {
             onClick={() => !manualBusy && setManualOpen(false)}
             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}
           >
-            <div
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitManual(new FormData(e.currentTarget));
+              }}
               className="card card-pad"
               onClick={(e) => e.stopPropagation()}
               style={{ width: "100%", maxWidth: 480, maxHeight: "85vh", display: "flex", flexDirection: "column" }}
@@ -464,19 +473,42 @@ export function LeadsListPage() {
               ) : (
                 <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
                   <LeadAnswerFields
+                    disabled={manualBusy}
                     columns={manualColumns}
                     values={manualValues}
                     onChange={(label, value) => setManualValues((v) => ({ ...v, [label]: value }))}
                   />
+                  <details className="manual-system">
+                    <summary>시스템 값 <span>선택 입력</span></summary>
+                    <fieldset disabled={manualBusy}>
+                      <div className="field">
+                        <label htmlFor="manual-ip">접속 IP</label>
+                        <input id="manual-ip" name="ip" className="input" maxLength={64} placeholder="IPv4 또는 IPv6 주소" />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="manual-time">접수 시각 (한국 시간)</label>
+                        <input id="manual-time" name="submittedAt" className="input" type="datetime-local" step={1} aria-describedby="manual-time-help" />
+                        <p id="manual-time-help" className="field-desc">비우면 등록 시각으로 저장됩니다. 지정한 시각은 목록과 통계에 반영됩니다.</p>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="manual-ua">User-Agent (브라우저 정보)</label>
+                        <input id="manual-ua" name="userAgent" className="input" maxLength={1024} placeholder="User-Agent 문자열 붙여넣기" />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="manual-referer">유입 경로 (Referer)</label>
+                        <input id="manual-referer" name="referer" className="input" type="url" maxLength={1024} placeholder="https://example.com/" />
+                      </div>
+                    </fieldset>
+                  </details>
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-                <button className="btn btn-ghost" onClick={() => setManualOpen(false)} disabled={manualBusy}>취소</button>
-                <button className="btn btn-primary" onClick={submitManual} disabled={manualBusy || manualColumns.length === 0}>
+                <button type="button" className="btn btn-ghost" onClick={() => setManualOpen(false)} disabled={manualBusy}>취소</button>
+                <button type="submit" className="btn btn-primary" disabled={manualBusy || manualColumns.length === 0}>
                   {manualBusy ? "등록 중…" : "등록"}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         )}
 

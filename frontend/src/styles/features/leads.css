@@ -5,6 +5,33 @@
    토큰: styles/tokens.css · 구조 지도: styles/README.md
    ============================================================ */
 
+/* 수기 등록에서만 선택 입력하는 방문자 정보 */
+.manual-system {
+  border-top: 1px solid var(--border);
+}
+.manual-system summary {
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.manual-system summary span {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.manual-system fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.manual-system .input {
+  min-width: 0;
+  width: 100%;
+}
+
 /* 리드 목록 */
 .public-link {
   font-family: var(--mono);
