@@ -142,6 +142,7 @@ export function choiceAsField(block: FormBlock): FormBlock {
       choices: opts.map((o) => o.label ?? ""),
       saveValues: opts.map((o) => o.saveAs ?? ""),
       defaultIndex: block.content?.defaultIndex,
+      defaultText: block.content?.defaultText,
       minDate: block.content?.minDate,
       maxDate: block.content?.maxDate,
       minNumber: block.content?.minNumber,
@@ -266,8 +267,14 @@ export function fieldAnswer(block: FormBlock, value: string | undefined): string
   return parsePicked(value ?? "").sort((a, b) => a - b).map((ci) => choiceSaveValue(list[ci], save[ci], ci)).join(", ");
 }
 
-/** '기본 선택'(options.defaultIndex)을 입력 항목의 초기값으로. 없거나 선택지 밖이면 null. */
+/** 텍스트 기본값과 선택지 기본 선택을 초기화할 때만 사용한다. */
 export function fieldDefaultValue(block: FormBlock): string | null {
+  const type = block.fieldType || "text";
+  if (type === "text" || type === "textarea") {
+    const text = block.options?.defaultText;
+    if (typeof text !== "string" || !text.trim()) return null;
+    return type === "text" ? text.replace(/[\r\n]+/g, " ") : text;
+  }
   if (!OPTION_FIELD_TYPES.includes(block.fieldType ?? "")) return null;
   const list = (block.options?.choices as string[]) ?? [];
   const di = block.options?.defaultIndex;

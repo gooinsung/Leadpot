@@ -3,6 +3,8 @@ import type { FormBlock, FormInput } from "../../api/client";
 import { ConsentView } from "./ConsentView";
 import { FieldView } from "./BasicFormRenderer";
 import {
+  CardOptions,
+  useChoiceNotice,
   choiceAsField,
   descEmphasisClass,
   isCardAnswerType,
@@ -87,6 +89,8 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
     }
   }, [step]);
 
+  const { stopIfBlocked, notice } = useChoiceNotice(autoAdvanceTimer);
+
   function toggleOption(stepIdx: number, optIdx: number, multi: boolean) {
     setSelections((prev) => {
       const cur = prev[stepIdx] ?? [];
@@ -95,7 +99,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
       else next = [optIdx];
       return { ...prev, [stepIdx]: next };
     });
-    if (!multi) {
+    if (!multi && !stopIfBlocked(choiceBlocks[stepIdx], optIdx)) {
       if (autoAdvanceTimer.current) clearTimeout(autoAdvanceTimer.current);
       autoAdvanceTimer.current = setTimeout(() => setStep((prev) => prev + 1), 100);
     }
@@ -110,6 +114,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
 
   return (
     <div className="sfr">
+      {notice}
       <div className="sfr-head">
         <span>
           {isContact ? (calculator ? calculator.contactStepLabel ?? "진단 결과" : "마지막 단계") : `질문 ${step + 1} / ${choiceBlocks.length}`}
@@ -122,6 +127,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
 
       {!isContact ? (
         <ChoiceStep
+          key={step}
           block={choiceBlocks[step]}
           // 아직 안 만진 단계는 '기본 선택'을 그대로 보여준다(편집 중 값이 바뀌어도 즉시 반영).
           selected={selections[step] ?? defaultSelection(choiceBlocks[step])}
@@ -163,7 +169,10 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
             className="btn"
             type="button"
             style={{ flex: 1, background: s.accentColor, color: s.accentText }}
-            onClick={() => setStep((prev) => prev + 1)}
+            onClick={() => {
+              const selected = selections[step] ?? defaultSelection(choiceBlocks[step]);
+              if (!stopIfBlocked(choiceBlocks[step], selected[0])) setStep((prev) => prev + 1);
+            }}
           >
             다음
           </button>
@@ -201,21 +210,8 @@ function ChoiceStep({
         </p>
       )}
       {isCardAnswerType(answerType) ? (
-        <div className="sfr-options">
-          {options.map((o, i) => (
-            <button
-              key={i}
-              type="button"
-              className={`sfr-opt ${selected.includes(i) ? "sel" : ""}`}
-              style={selected.includes(i) ? { borderColor: accent, background: `${accent}1f` } : undefined}
-              onClick={() => onToggle(i, multi)}
-            >
-              <span className="sfr-opt-t">{o.label || `선택지 ${i + 1}`}</span>
-              {o.desc && <span className="sfr-opt-d">{o.desc}</span>}
-            </button>
-          ))}
-          {options.length === 0 && <p className="dash-sub">선택지를 추가하세요.</p>}
-        </div>
+        <CardOptions preview options={options} selected={selected} multi={multi}
+          accent={accent} onPick={(i) => onToggle(i, multi)} />
       ) : (
         // 카드형이 아니면 기본형과 같은 입력 미리보기 — 제목은 위 질문이 대신한다.
         <FieldView block={choiceAsField(block)} accent={accent} bare />

@@ -197,3 +197,20 @@ describe("날짜 선택 불가 체크박스", () => {
     expect(minDateAfterToggle("+2", "past", false)).toBe("");
   });
 });
+
+describe("텍스트 기본값", () => {
+  it("한 줄 입력은 줄바꿈을 공백으로 바꾸고 여러 줄 질문은 유지한다", () => {
+    const defaultText = "첫 줄\n둘째 줄";
+    expect(fieldDefaultValue(field({ fieldType: "text", options: { defaultText } }))).toBe("첫 줄 둘째 줄");
+    const step = choiceAsField(choice({ answerType: "textarea", defaultText }));
+    expect(fieldDefaultValue(step)).toBe(defaultText);
+    expect(fieldAnswer(step, "")).toBe("");
+    expect(fieldAnswer(step, "수정")).toBe("수정");
+  });
+
+  it("플레이스홀더, 빈 설정, 다른 유형의 잔여 텍스트는 채우지 않는다", () => {
+    expect(fieldDefaultValue(field({ fieldType: "text", placeholder: "예시" }))).toBeNull();
+    expect(fieldDefaultValue(field({ fieldType: "text", options: { defaultText: "  " } }))).toBeNull();
+    expect(fieldDefaultValue(field({ fieldType: "tel", options: { defaultText: "예시" } }))).toBeNull();
+  });
+});

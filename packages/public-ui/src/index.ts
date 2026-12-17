@@ -7,6 +7,7 @@ export * from "./api/client";
 export { ADDRESS_TOKENS, type AddressParts } from "./lib/addressParts";
 
 export { LandingView, floatingWrap } from "./components/LandingView";
+export { CardOptions } from "./components/CardOptions";
 export { PublicFormView } from "./components/PublicFormView";
 export { PublicFormPageView } from "./components/PublicFormPageView";
 export { HtmlBlock } from "./components/HtmlBlock";
@@ -88,3 +89,5 @@ export { initPixels, firePixelLead, type PixelConfig } from "./lib/pixels";
 export { currentSubdomain, appBaseUrl, setAppBaseUrl, consentDocUrl, publicSiteUrl } from "./lib/site";
 export { findCalculator, CALCULATORS } from "./lib/calculators/registry";
 export type { CalcView, CalculatorDef } from "./lib/calculators/types";
+
+export { useChoiceNotice } from "./components/ChoiceNotice";

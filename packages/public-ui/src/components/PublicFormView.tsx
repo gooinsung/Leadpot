@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { blockedMessage, useChoiceNotice } from "./ChoiceNotice";
+import { CardOptions } from "./CardOptions";
 import { HtmlBlock } from "./HtmlBlock";
 import { SubmitCtaButton } from "./LandingCtaButton";
 import { ButtonChoiceInput } from "./ButtonChoiceInput";
@@ -61,8 +63,8 @@ export function PublicFormView({
   onSubmitted?: () => void;
   trackingConfig?: Record<string, unknown> | null; // 리드 제출 시 전환(Lead) 발사할 픽셀
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [choices, setChoices] = useState<Record<number, number[]>>({});
+  const [edits, setValues] = useState<Record<string, string>>({});
+  const [picks, setChoices] = useState<Record<number, number[]>>({});
   const [agreed, setAgreed] = useState<Record<number, boolean>>({});
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -83,6 +85,45 @@ export function PublicFormView({
 
   const style = resolveStyle(form);
   const sorted = useMemo(() => [...form.blocks].sort((a, b) => a.sortOrder - b.sortOrder), [form]);
+
+  /**
+   * 기본 텍스트와 기본 선택을 초기값으로 채운다.
+   * 이미 사용자가 만진 값(prev)이 항상 이긴다 → 지운 선택이 되살아나지 않는다.
+   * 선택지를 지워 인덱스가 어긋난 경우는 무시한다(존재할 때만 적용).
+   */
+  const defaults = useMemo(() => {
+    const initValues: Record<string, string> = {};
+    const initChoices: Record<number, number[]> = {};
+    if (form.formType === "BASIC") {
+      sorted.forEach((b, i) => {
+        if (b.blockType !== "FIELD") return;
+        const v = fieldDefaultValue(b);
+        if (v != null) initValues[`f${i}`] = v;
+      });
+    } else {
+      // 마지막 연락처 화면은 질문과 별도로 FIELD 순서대로 번호를 매긴다.
+      sorted.filter((b) => b.blockType === "FIELD").forEach((b, i) => {
+        if (b.fieldType && b.fieldType !== "text" && b.fieldType !== "textarea") return;
+        const v = fieldDefaultValue(b);
+        if (v != null) initValues[`c${i}`] = v;
+      });
+      sorted.filter((b) => b.blockType === "CHOICE").forEach((b, i) => {
+        if (isCardAnswerType(stepAnswerType(b)) || stepAnswerType(b) === "job_income") {
+          const di = b.content?.defaultIndex;
+          const opts = (b.content?.options as { label?: string }[]) ?? [];
+          if (typeof di === "number" && opts[di] != null) initChoices[i] = [di];
+          return;
+        }
+        // 카드형이 아니면 기본형 입력 항목과 같은 규칙
+        const v = fieldDefaultValue(choiceAsField(b));
+        if (v != null) initValues[`s${i}`] = v;
+      });
+    }
+    return { initValues, initChoices };
+  }, [form.formType, sorted]);
+
+  const values = useMemo(() => ({ ...defaults.initValues, ...edits }), [defaults, edits]);
+  const choices = useMemo(() => ({ ...defaults.initChoices, ...picks }), [defaults, picks]);
 
   // ---- 휴대폰 본인인증(V48) ----
   // 인증 대상은 첫 번째 연락처 항목 하나. 상태는 여기서 들고 있어 스텝형에서 단계를 오가도 유지된다.
@@ -111,36 +152,6 @@ export function PublicFormView({
     [calculator, choiceBlocks, values, choices],
   );
 
-  /**
-   * '기본 선택'(defaultIndex) 초기값 주입 — 선택박스·단일/다중 선택에 미리 골라둔 값을 채운다.
-   * 이미 사용자가 만진 값(prev)이 항상 이긴다 → 지운 선택이 되살아나지 않는다.
-   * 선택지를 지워 인덱스가 어긋난 경우는 무시한다(존재할 때만 적용).
-   */
-  useEffect(() => {
-    const initValues: Record<string, string> = {};
-    const initChoices: Record<number, number[]> = {};
-    if (form.formType === "BASIC") {
-      sorted.forEach((b, i) => {
-        if (b.blockType !== "FIELD") return;
-        const v = fieldDefaultValue(b);
-        if (v != null) initValues[`f${i}`] = v;
-      });
-    } else {
-      sorted.filter((b) => b.blockType === "CHOICE").forEach((b, i) => {
-        if (isCardAnswerType(stepAnswerType(b)) || stepAnswerType(b) === "job_income") {
-          const di = b.content?.defaultIndex;
-          const opts = (b.content?.options as { label?: string }[]) ?? [];
-          if (typeof di === "number" && opts[di] != null) initChoices[i] = [di];
-          return;
-        }
-        // 카드형이 아니면 기본형 입력 항목과 같은 규칙
-        const v = fieldDefaultValue(choiceAsField(b));
-        if (v != null) initValues[`s${i}`] = v;
-      });
-    }
-    if (Object.keys(initValues).length) setValues((prev) => ({ ...initValues, ...prev }));
-    if (Object.keys(initChoices).length) setChoices((prev) => ({ ...initChoices, ...prev }));
-  }, [form.formType, sorted]);
   /**
    * 결과 우선 계산기(탕감액 v2): 연락처 받기 **전에** 결과를 보여주고, 제출 버튼 문구는 결과(대상/불가)에 따라
    * 계산기가 정한다 — 마케터의 제출 버튼 문구·연락처 안내 문구는 이 모드에서 쓰지 않는다(설계 문서 §6).
@@ -212,6 +223,8 @@ export function PublicFormView({
           if (e) return e;
         } else if (isCardAnswerType(stepAnswerType(b))) {
           const label = (b.content?.question as string) || "질문";
+          const denied = blockedMessage(b, choices[i]?.[0]);
+          if (denied) return denied;
           if (b.content?.required === true && (choices[i] ?? []).length === 0) return `'${label}' 항목을 선택해주세요.`;
         } else {
           const e = fieldBlockError(choiceAsField(b), values[`s${i}`]);
@@ -554,16 +567,18 @@ function StepFlow(props: {
     }
   }, [step]);
 
+  const { stopIfBlocked, notice } = useChoiceNotice(autoAdvanceTimer);
+
   function toggle(si: number, oi: number, multi: boolean) {
     setStepError("");
     setChoices((prev) => {
-      const cur = prev[si] ?? [];
+      const cur = prev[si] ?? choices[si] ?? [];
       const next = multi ? (cur.includes(oi) ? cur.filter((x) => x !== oi) : [...cur, oi]) : [oi];
       return { ...prev, [si]: next };
     });
     // 단일 선택(카드·목록)은 "다음"을 안 눌러도 고르면 바로 다음 단계로 넘어간다.
     // 선택 표시가 아주 잠깐 눈에 보이도록 최소한의 여유(100ms)만 둔다.
-    if (!multi) scheduleAdvance();
+    if (!multi && !stopIfBlocked(choiceBlocks[si], oi)) scheduleAdvance();
   }
   /** 직업 칩 — 단일 선택이지만 아래 소득 칸을 채워야 하므로 자동으로 넘기지 않는다. */
   function pickJob(si: number, oi: number) {
@@ -584,6 +599,7 @@ function StepFlow(props: {
       setStep((s) => s + 1);
       return;
     }
+    if (stopIfBlocked(b, choices[step]?.[0])) return;
     if (stepAnswerType(b) === "job_income") {
       const e = jobIncomeError(jobValueAt(b, choices[step]), values[`s${step}`] ?? "", b.content?.required === true);
       if (e) {
@@ -616,6 +632,7 @@ function StepFlow(props: {
 
   return (
     <div className="sfr">
+      {notice}
       <div className="sfr-topbar">
         <div className="sfr-head">
           <span>{isContact ? (hasCalc ? calcContactStepLabel : "마지막 단계") : `질문 ${step + 1} / ${choiceBlocks.length}`}</span>
@@ -668,14 +685,8 @@ function StepFlow(props: {
                   accent={style.accentColor}
                 />
               ) : isCardAnswerType(answerType) ? (
-                <div className="sfr-options">
-                  {opts.map((o, i) => (
-                    <button key={i} type="button" className={`sfr-opt ${sel.includes(i) ? "sel" : ""}`} style={sel.includes(i) ? { borderColor: style.accentColor, background: `${style.accentColor}1f` } : undefined} onClick={() => toggle(step, i, multi)}>
-                      <span className="sfr-opt-t">{o.label || `선택지 ${i + 1}`}</span>
-                      {o.desc && <span className="sfr-opt-d">{o.desc}</span>}
-                    </button>
-                  ))}
-                </div>
+                <CardOptions key={step} options={opts} selected={sel} multi={multi}
+                  accent={style.accentColor} onPick={(i) => toggle(step, i, multi)} />
               ) : (
                 // 카드형이 아니면 기본형과 같은 입력 컴포넌트 — 제목은 위 질문이 대신한다.
                 <LiveField
