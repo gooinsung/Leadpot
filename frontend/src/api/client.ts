@@ -499,6 +499,7 @@ export interface Lead {
   outboundWebhookAckedAt: string | null;
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
+  outboundScheduledAt: string | null;
 }
 
 export interface LeadNote {
@@ -554,6 +555,7 @@ export interface InboxItem {
   outboundWebhookAckedAt: string | null;
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
+  outboundScheduledAt: string | null;
 }
 export interface InboxCounts {
   all: number;
@@ -913,6 +915,18 @@ export function retryOutboundWebhook(id: number): Promise<Lead> {
  */
 export function ackOutboundWebhook(id: number, ack: boolean): Promise<Lead> {
   return request<Lead>(`/api/leads/${id}/webhook-out/ack`, { method: ack ? "POST" : "DELETE" });
+}
+
+export function scheduleOutbound(id: number, at: string | null): Promise<Lead> {
+  const path = `/api/leads/${id}/webhook-out/schedule`;
+  return at === null ? request<Lead>(path, { method: "DELETE" })
+    : request<Lead>(`${path}?at=${encodeURIComponent(at)}`, { method: "PUT" });
+}
+
+export function scheduleRandomOutbound(formId: number, ids: number[], start: string, end: string) {
+  return request<{ scheduled: number }>(`/api/leads/webhook-out/schedule-random?formId=${formId}`, {
+    method: "POST", body: { ids, start, end },
+  });
 }
 
 /** 외부 전송 성공 건의 미확인 표시만 변경한다. */

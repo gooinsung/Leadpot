@@ -116,6 +116,25 @@ public class LeadController {
         return leadService.retryOutboundWebhook(userId(jwt), id);
     }
 
+    public record RandomSchedule(List<Long> ids, java.time.Instant start, java.time.Instant end) {}
+
+    @PostMapping("/webhook-out/schedule-random")
+    public Map<String, Integer> scheduleRandom(@AuthenticationPrincipal Jwt jwt, @RequestParam Long formId,
+            @RequestBody RandomSchedule body) {
+        return Map.of("scheduled", leadService.scheduleRandomOutbound(userId(jwt), formId, body.ids(), body.start(), body.end()));
+    }
+
+    @PutMapping("/{id}/webhook-out/schedule")
+    public LeadResponse scheduleOutbound(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+            @RequestParam java.time.Instant at) {
+        return leadService.scheduleOutbound(userId(jwt), id, at);
+    }
+
+    @DeleteMapping("/{id}/webhook-out/schedule")
+    public LeadResponse cancelOutbound(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return leadService.scheduleOutbound(userId(jwt), id, null);
+    }
+
     @PostMapping("/{id}/webhook-out/review")
     public LeadResponse markOutboundForReview(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return leadService.reviewOutboundWebhook(userId(jwt), id, true);

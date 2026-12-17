@@ -136,13 +136,28 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
      * 접수 기간 [from, to) 안에서 오래된 순으로. 연동을 켜기 전에 들어온 리드를 지금 보내기 위한 조회.
      */
     @Query("select l from Lead l where l.formId = :formId and l.deletedAt is null "
-            + "and l.outboundWebhookStatus is null and l.createdAt >= :from and l.createdAt < :to "
+            + "and l.outboundWebhookStatus is null and l.outboundScheduledAt is null and l.createdAt >= :from and l.createdAt < :to "
             + "order by l.createdAt asc, l.id asc")
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<Lead> findOutboundUnsent(@Param("formId") Long formId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to, org.springframework.data.domain.Pageable page);
 
     @Query("select count(l) from Lead l where l.formId = :formId and l.deletedAt is null "
-            + "and l.outboundWebhookStatus is null and l.createdAt >= :from and l.createdAt < :to")
+            + "and l.outboundWebhookStatus is null and l.outboundScheduledAt is null and l.createdAt >= :from and l.createdAt < :to")
     long countOutboundUnsent(@Param("formId") Long formId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from Lead l where l.id = :id")
+    java.util.Optional<Lead> lockForOutbound(@Param("id") Long id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from Lead l where l.formId = :formId and l.id in :ids and l.deletedAt is null order by l.id")
+    List<Lead> lockOutboundSelection(@Param("formId") Long formId, @Param("ids") List<Long> ids);
+
+    @Query("select l.id from Lead l where l.outboundScheduledAt <= :now and l.deletedAt is null "
+            + "and (l.outboundWebhookStatus is null or l.outboundWebhookStatus <> 'PENDING' or l.outboundWebhookSentAt < :stale) "
+            + "order by l.outboundScheduledAt, l.id")
+    List<Long> dueOutbound(@Param("now") java.time.Instant now, @Param("stale") java.time.Instant stale,
+            org.springframework.data.domain.Pageable page);
 }

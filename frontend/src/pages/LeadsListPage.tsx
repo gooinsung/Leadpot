@@ -1,8 +1,10 @@
+import { koreaInput, scheduleIso, scheduleLabel } from "../lib/outboundTime";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Loading } from "../components/Loading";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ApiError,
+  scheduleRandomOutbound,
   bulkPermanentDeleteLeads,
   bulkRestoreLeads,
   bulkTrashLeads,
@@ -242,6 +244,33 @@ export function LeadsListPage() {
   // 전체선택(현재 페이지 기준, 2026-08-08) + 일괄 작업
   const sel = useSelection(paging.pageItems.map((l) => l.id));
   const [bulkBusy, setBulkBusy] = useState(false);
+
+  const [windowStart, setWindowStart] = useState("");
+  const [windowEnd, setWindowEnd] = useState("");
+  const [randomOpen, setRandomOpen] = useState(false);
+
+  function reserveSelected() {
+    const start = scheduleIso(windowStart);
+    const end = scheduleIso(windowEnd);
+    if (!start || !end || windowStart < koreaInput(Date.now()) ||
+        Date.parse(end) <= Math.max(Date.now(), Date.parse(start)) + 3000) {
+      toast.error("현재 분 이후의 시작 시간과 그보다 늦은 종료 시간을 입력해주세요.");
+      return;
+    }
+    const ids = [...sel.selected];
+    const selected = leads.filter(l => sel.selected.has(l.id));
+    const successCount = selected.filter(l => l.outboundWebhookStatus === "SUCCESS").length;
+    const existing = selected.filter(l => l.outboundScheduledAt).length;
+    void runBulkAction("랜덤 전송 예약", async () => {
+      await scheduleRandomOutbound(formId, ids, start, end);
+      setRandomOpen(false);
+    }, [
+      `${ids.length}건을 한국 시간 ${windowStart.replace("T", " ")} ~ ${windowEnd.replace("T", " ")} 사이에 각각 한 번 전송할까요?`,
+      successCount ? `이미 성공한 ${successCount}건은 중복 접수될 수 있습니다.` : "",
+      existing ? `기존 예약 ${existing}건은 새 시간으로 대체됩니다.` : "",
+      "성공한 건의 접수 시각이 예약 시각으로 바뀌며 원래 시각은 이력에 남습니다.",
+    ].filter(Boolean).join("\n"));
+  }
 
   async function runBulkAction(label: string, work: () => Promise<unknown>, confirmText?: string) {
     if (sel.count === 0 || bulkBusy) return;
@@ -646,6 +675,16 @@ export function LeadsListPage() {
                   </>
                 ) : (
                   <>
+                    {form?.settingsConfig?.outboundWebhookEnabled === true && (
+                      <button className="btn btn-ghost btn-sm" disabled={bulkBusy} aria-expanded={randomOpen}
+                        onClick={() => {
+                          setWindowStart(koreaInput(Date.now() + 60000));
+                          setWindowEnd(koreaInput(Date.now() + 3600000));
+                          setRandomOpen(!randomOpen);
+                        }}>
+                        지정한 시간 내 랜덤하게 전송
+                      </button>
+                    )}
                     <select className="input bulk-select" value="" disabled={bulkBusy}
                       onChange={(e) => e.target.value && onBulkStatusChange(e.target.value)}
                       aria-label="일괄 상태 변경">
@@ -672,6 +711,27 @@ export function LeadsListPage() {
               </>
             )}
           </div>
+
+          {randomOpen && !trashed && sel.count > 0 && form?.settingsConfig?.outboundWebhookEnabled === true && (
+            <div className="lp-schedule">
+              <strong>선택한 {sel.count}건 랜덤 전송 예약 · 한국 시간</strong>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                <label>시작 시간
+                  <input className="input" type="datetime-local" value={windowStart} min={koreaInput(Date.now())}
+                    onChange={(e) => setWindowStart(e.target.value)} />
+                </label>
+                <label>종료 시간
+                  <input className="input" type="datetime-local" value={windowEnd} min={windowStart}
+                    onChange={(e) => setWindowEnd(e.target.value)} />
+                </label>
+              </div>
+              <small>선택한 리드를 시간대 안에 분산합니다. 성공하면 접수 시각이 예약 시각으로 변경되고 원래 시각은 이력에 남습니다.</small>
+              <div>
+                <button type="button" className="btn btn-primary btn-sm" disabled={bulkBusy} onClick={reserveSelected}>예약 저장</button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={bulkBusy} onClick={() => setRandomOpen(false)}>닫기</button>
+              </div>
+            </div>
+          )}
 
           {/* 한 리드 = 한 줄(U3). 전체 답변·방문자정보는 줄을 클릭해 여는 상세 패널에서 본다. */}
           <div className={`flead-rows sel-on${trashed ? " trash" : ""}`} role="list">
@@ -700,14 +760,14 @@ export function LeadsListPage() {
                   onClick={() => setDetailId(l.id)}
                   title="클릭하면 상세(전체 답변·방문자정보·메모)가 열립니다"
                 >
-                  <span className="fl-check" onClick={(e) => e.stopPropagation()}>
+                  <label className="fl-check" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={sel.selected.has(l.id)}
                       onChange={() => sel.toggle(l.id)}
                       aria-label="리드 선택"
                     />
-                  </span>
+                  </label>
                   <span className="fl-name">
                     <span className="fl-name-text">{name}</span>
                     {l.phoneVerified && (
@@ -782,6 +842,9 @@ export function LeadsListPage() {
                     )}
                   </span>
                   <span className="fl-time">
+                    {l.outboundScheduledAt && <small style={{ display: "block", color: "var(--indigo-strong)" }} title="한국 시간">
+                      {l.outboundWebhookStatus === "PENDING" ? "예약 전송 중" : "예약 " + scheduleLabel(l.outboundScheduledAt)}
+                    </small>}
                     {new Date(l.createdAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}
                   </span>
                   <span className="fl-actions" onClick={(e) => e.stopPropagation()}>

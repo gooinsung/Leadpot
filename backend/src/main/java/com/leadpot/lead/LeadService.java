@@ -444,7 +444,7 @@ public class LeadService {
                         l.getCategory(),
                         l.getAnswers(), l.getStatus(), l.statusKey(), l.getTags(), l.getUtm(),
                         l.getCreatedAt(), l.getSeenAt(), l.getOutboundWebhookStatus(),
-                        l.getOutboundWebhookAckedAt(), l.getOutboundWebhookReviewAt()))
+                        l.getOutboundWebhookAckedAt(), l.getOutboundWebhookReviewAt(), l.getOutboundScheduledAt()))
                 .toList();
 
         return new InboxResponse(items, filtered.size(), pageIndex, pageSize,
@@ -566,8 +566,9 @@ public class LeadService {
     /** 휴지통으로 이동(soft delete). 본인 리드폼의 리드만 K5. */
     @Transactional
     public void softDelete(Long ownerId, Long leadId) {
-        Lead lead = requireOwnedLead(ownerId, leadId);
+        Lead lead = lockOwnedLead(ownerId, leadId);
         if (lead.getDeletedAt() == null) {
+            if (!"PENDING".equals(lead.getOutboundWebhookStatus())) lead.scheduleOutbound(null, null);
             lead.setDeletedAt(Instant.now());
         }
     }
@@ -879,13 +880,69 @@ public class LeadService {
         return LeadResponse.from(requireOwnedLead(ownerId, leadId));
     }
 
+    /** 선택한 리드 전체를 검증한 뒤 구간을 나누고 각 구간에서 무작위 시각을 하나씩 뽑는다. */
+    @Transactional
+    public int scheduleRandomOutbound(Long ownerId, Long formId, List<Long> ids, Instant start, Instant end) {
+        formService.get(ownerId, formId);
+        if (ids == null || ids.isEmpty() || ids.size() > OUTBOUND_BULK_MAX || ids.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new InvalidSubmissionException("예약할 리드를 1~1000건 선택해주세요.");
+        }
+        Instant now = Instant.now();
+        if (start == null || end == null || !end.isAfter(start) || !end.isAfter(now)
+                || start.isBefore(now.truncatedTo(ChronoUnit.MINUTES)) || end.getEpochSecond() > 253402300799L) {
+            throw new InvalidSubmissionException("시작은 현재 분부터, 종료는 시작과 현재 시각 이후로 지정해주세요.");
+        }
+        String hash = outboundWebhookService.targetHash(formService.getEntity(formId));
+        List<Lead> rows = leadRepository.lockOutboundSelection(formId, ids);
+        if (rows.size() != ids.size() || rows.stream().anyMatch(l -> "PENDING".equals(l.getOutboundWebhookStatus()))) {
+            throw new InvalidSubmissionException("선택한 리드에 전송 중이거나 예약할 수 없는 건이 있습니다.");
+        }
+        long first = Math.max(start.toEpochMilli(), Instant.now().toEpochMilli());
+        // 마지막 조회 주기와 전송 준비 시간을 남겨 종료 직전 배정으로 인한 누락을 피한다.
+        long span = end.toEpochMilli() - first - 3000;
+        if (span < rows.size()) throw new InvalidSubmissionException("전송 시간대를 더 넓게 지정해주세요.");
+        java.util.Collections.shuffle(rows);
+        for (int i = 0; i < rows.size(); i++) {
+            long at = java.util.concurrent.ThreadLocalRandom.current().nextLong(
+                    first + span * i / rows.size(), first + span * (i + 1) / rows.size());
+            rows.get(i).scheduleOutbound(Instant.ofEpochMilli(at), hash, end);
+        }
+        return rows.size();
+    }
+
+    private Lead lockOwnedLead(Long ownerId, Long leadId) {
+        Lead lead = leadRepository.lockForOutbound(leadId)
+                .orElseThrow(() -> new NotFoundException("리드를 찾을 수 없습니다."));
+        formService.get(ownerId, lead.getFormId());
+        return lead;
+    }
+
+    @Transactional
+    public LeadResponse scheduleOutbound(Long ownerId, Long leadId, Instant at) {
+        Lead lead = lockOwnedLead(ownerId, leadId);
+        if (lead.getDeletedAt() != null || "PENDING".equals(lead.getOutboundWebhookStatus())) {
+            throw new InvalidSubmissionException("휴지통에 있거나 전송 중인 리드는 예약할 수 없습니다.");
+        }
+        if (at == null) {
+            if (lead.getOutboundScheduledAt() == null) throw new InvalidSubmissionException("취소할 예약이 없습니다.");
+            lead.scheduleOutbound(null, null);
+        } else {
+            if (!at.isAfter(Instant.now()) || at.getEpochSecond() > 253402300799L) throw new InvalidSubmissionException("현재보다 이후 시각을 선택해주세요.");
+            lead.scheduleOutbound(at, outboundWebhookService.targetHash(formService.getEntity(lead.getFormId())));
+        }
+        return LeadResponse.from(lead);
+    }
+
     /**
      * 아웃바운드 웹훅 재시도(본인 리드폼만) — 그 자리에서 다시 호출하고 결과를 반영해 즉시 돌려준다.
      * 연동이 꺼져 있으면 {@link com.leadpot.common.error.InvalidSubmissionException}(400).
      */
     @Transactional
     public LeadResponse retryOutboundWebhook(Long ownerId, Long leadId) {
-        Lead lead = requireOwnedLead(ownerId, leadId);
+        Lead lead = lockOwnedLead(ownerId, leadId);
+        if (lead.getOutboundScheduledAt() != null) {
+            throw new InvalidSubmissionException("예약이 있습니다. 즉시 전송하려면 먼저 예약을 취소해주세요.");
+        }
         Form form = formService.getEntity(lead.getFormId());
         com.leadpot.integration.OutboundWebhookService.Result r = outboundWebhookService.retry(form, lead);
         lead.setOutboundWebhookResult(r.success() ? "SUCCESS" : "FAILED", r.code(), r.body(), java.time.Instant.now());

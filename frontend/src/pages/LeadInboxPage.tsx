@@ -1,3 +1,4 @@
+import { scheduleLabel } from "../lib/outboundTime";
 import { useCallback, useEffect, useState } from "react";
 import { Loading } from "../components/Loading";
 import { Link } from "react-router-dom";
@@ -731,6 +732,11 @@ function InboxCard({
         <span className="tnum" style={{ flex: "none" }}>{phone ? maskPhone(phone) : "—"}</span>
         {item.category && (
           <span className="il-cat" title={`분야: ${item.category}`}>{item.category}</span>
+        )}
+        {item.outboundScheduledAt && (
+          <span className="il-outfail il-review" title="외부 전송 예약 (한국 시간)">
+            {item.outboundWebhookStatus === "PENDING" ? "예약 전송 중" : "예약 " + scheduleLabel(item.outboundScheduledAt)}
+          </span>
         )}
         {item.outboundWebhookStatus === "SUCCESS" && item.outboundWebhookReviewAt && (
           <span className="il-outfail il-review" title="외부 전송은 성공했으며 미확인으로 표시한 건입니다.">

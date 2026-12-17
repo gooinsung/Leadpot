@@ -38,7 +38,8 @@ public record InboxResponse(
             String outboundWebhookStatus,
             /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
             java.time.Instant outboundWebhookAckedAt,
-            Instant outboundWebhookReviewAt) {
+            Instant outboundWebhookReviewAt,
+            Instant outboundScheduledAt) {
     }
 
     /** 사이드 rail 카운트(전체 기준). */

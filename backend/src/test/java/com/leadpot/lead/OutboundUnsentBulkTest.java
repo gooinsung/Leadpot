@@ -116,6 +116,103 @@ class OutboundUnsentBulkTest {
                 .isInstanceOf(InvalidSubmissionException.class);
     }
 
+    @Autowired
+    private OutboundScheduleRunner runner;
+
+    @Autowired
+    private LeadNoteRepository notes;
+
+    @Test
+    void randomWindowIsBoundedAndAtomic() {
+        Instant start = Instant.now().plusSeconds(120);
+        Instant end = start.plusSeconds(300);
+        var ids = List.of(unsent1.getId(), unsent2.getId());
+        assertThatThrownBy(() -> leadService.scheduleRandomOutbound(owner.getId(), form.getId(), ids, end, start))
+                .isInstanceOf(InvalidSubmissionException.class);
+        assertThatThrownBy(() -> leadService.scheduleRandomOutbound(owner.getId(), form.getId(),
+                List.of(unsent1.getId(), -1L), start, end)).isInstanceOf(InvalidSubmissionException.class);
+        assertThat(unsent1.getOutboundScheduledAt()).isNull();
+        assertThat(leadService.scheduleRandomOutbound(owner.getId(), form.getId(), ids, start, end)).isEqualTo(2);
+        assertThat(unsent1.getOutboundScheduledAt()).isBetween(start, end);
+        assertThat(unsent2.getOutboundScheduledAt()).isBetween(start, end).isNotEqualTo(unsent1.getOutboundScheduledAt());
+        Instant original = unsent1.getCreatedAt();
+        unsent1.scheduleOutbound(Instant.EPOCH, unsent1.getOutboundTargetHash(), Instant.EPOCH.plusSeconds(30));
+        runner.runOne(unsent1.getId());
+        assertThat(unsent1.getOutboundWebhookStatus()).isEqualTo("FAILED");
+        assertThat(unsent1.getCreatedAt()).isEqualTo(original);
+        assertThat(notes.findByLeadIdOrderByCreatedAtAsc(unsent1.getId())).isEmpty();
+    }
+
+    @Test
+    void scheduleChangesAndCancellation() {
+        Long id = unsent1.getId();
+        Long uid = owner.getId();
+        Instant at = Instant.now().plusSeconds(600);
+        assertThatThrownBy(() -> leadService.scheduleOutbound(uid, id, Instant.EPOCH))
+                .isInstanceOf(InvalidSubmissionException.class);
+        assertThatThrownBy(() -> leadService.scheduleOutbound(uid + 999, id, at))
+                .isInstanceOf(com.leadpot.common.error.NotFoundException.class);
+        assertThat(leadService.scheduleOutbound(uid, id, at).outboundScheduledAt()).isEqualTo(at);
+        assertThat(leadService.countOutboundUnsent(uid, form.getId(), null, null).total()).isEqualTo(1);
+        assertThatThrownBy(() -> leadService.retryOutboundWebhook(uid, id)).isInstanceOf(InvalidSubmissionException.class);
+        leadService.scheduleOutbound(uid, id, at.plusSeconds(60));
+        runner.runOne(id);
+        assertThat(unsent1.getOutboundScheduledAt()).isEqualTo(at.plusSeconds(60));
+        assertThat(leadService.scheduleOutbound(uid, id, null).outboundScheduledAt()).isNull();
+        leadService.scheduleOutbound(uid, id, at);
+        leadService.softDelete(uid, id);
+        assertThat(unsent1.getOutboundScheduledAt()).isNull();
+        assertThatThrownBy(() -> leadService.scheduleOutbound(uid, id, at)).isInstanceOf(InvalidSubmissionException.class);
+    }
+
+    @Test
+    void sendSuccessAndFailureExactlyOnceWhenDue() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/", ex -> {
+            calls.incrementAndGet();
+            ex.sendResponseHeaders(200, -1);
+            ex.close();
+        });
+        server.start();
+        try {
+            form.getSettingsConfig().put("outboundWebhookUrl", "http://127.0.0.1:" + server.getAddress().getPort());
+            for (String status : List.of("SUCCESS", "FAILED")) {
+                Lead l = saveLead(status);
+                var before = leadService.scheduleOutbound(owner.getId(), l.getId(), Instant.now().plusSeconds(600));
+                assertThat(before.outboundWebhookStatus()).isEqualTo(status);
+                runner.runOne(l.getId());
+                assertThat(l.getOutboundScheduledAt()).isNotNull();
+                Instant assigned = Instant.now().minusSeconds(1).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+                l.scheduleOutbound(assigned, l.getOutboundTargetHash());
+                assertThat(leadRepository.dueOutbound(Instant.now(), Instant.EPOCH,
+                        org.springframework.data.domain.PageRequest.of(0, 10))).contains(l.getId());
+                runner.runOne(l.getId());
+                runner.runOne(l.getId());
+                assertThat(l.getOutboundScheduledAt()).isNull();
+                assertThat(l.getCreatedAt()).isEqualTo(assigned);
+                assertThat(notes.findByLeadIdOrderByCreatedAtAsc(l.getId())).singleElement()
+                        .satisfies(note -> assertThat(note.getBody()).contains("원래 접수 시간"));
+                assertThat(l.getOutboundWebhookStatus()).isEqualTo("SUCCESS");
+            }
+            assertThat(calls.get()).isEqualTo(2);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void changedDestinationAndInterruptedSendAreNotRetried() {
+        unsent1.scheduleOutbound(Instant.EPOCH, "old");
+        runner.runOne(unsent1.getId());
+        assertThat(unsent1.getOutboundWebhookResponse()).contains("주소가 변경");
+        unsent2.scheduleOutbound(Instant.EPOCH, "old");
+        unsent2.setOutboundWebhookResult("PENDING", null, null, Instant.EPOCH);
+        runner.runOne(unsent2.getId());
+        assertThat(unsent2.getOutboundWebhookResponse()).contains("결과 미확인");
+        assertThat(unsent2.getOutboundScheduledAt()).isNull();
+    }
+
     private Lead saveLead(String outboundStatus) {
         Lead l = new Lead();
         l.setFormId(form.getId());
