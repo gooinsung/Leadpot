@@ -8,6 +8,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.leadpot.auth.User;
+import com.leadpot.auth.UserRepository;
 import com.leadpot.common.error.InvalidSubmissionException;
 import com.leadpot.form.Form;
 import com.leadpot.lead.Lead;
@@ -57,7 +62,10 @@ public class OutboundWebhookService {
         return t;
     });
 
-    public OutboundWebhookService(OutboundWebhookResultWriter resultWriter) {
+    private final UserRepository users;
+
+    public OutboundWebhookService(OutboundWebhookResultWriter resultWriter, UserRepository users) {
+        this.users = users;
         this.resultWriter = resultWriter;
     }
 
@@ -84,7 +92,7 @@ public class OutboundWebhookService {
         try {
             String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
             String method = method(form);
-            Map<String, String> params = buildParams(form, lead);
+            Prepared params = prepare(form, lead);
             Long leadId = lead.getId();
             runAfterCommit(() -> {
                 Result r = call(url, method, params);
@@ -109,7 +117,7 @@ public class OutboundWebhookService {
         }
         String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
         String method = method(form);
-        Map<String, String> params = buildParams(form, lead);
+        Prepared params = prepare(form, lead);
         return call(url, method, params);
     }
 
@@ -131,9 +139,9 @@ public class OutboundWebhookService {
         String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
         String method = method(form);
         Instant now = Instant.now();
-        List<Map.Entry<Long, Map<String, String>>> jobs = new java.util.ArrayList<>();
+        List<Map.Entry<Long, Prepared>> jobs = new java.util.ArrayList<>();
         for (Lead lead : leads) {
-            jobs.add(Map.entry(lead.getId(), buildParams(form, lead)));
+            jobs.add(Map.entry(lead.getId(), prepare(form, lead)));
             lead.setOutboundWebhookResult(STATUS_PENDING, null, null, now);
         }
         if (jobs.isEmpty()) {
@@ -141,7 +149,7 @@ public class OutboundWebhookService {
         }
         runAfterCommit(() -> {
             int failed = 0;
-            for (Map.Entry<Long, Map<String, String>> job : jobs) {
+            for (Map.Entry<Long, Prepared> job : jobs) {
                 Result r;
                 try {
                     r = call(url, method, job.getValue());
@@ -211,10 +219,11 @@ public class OutboundWebhookService {
                 case "answer" -> "tpl".equals(str(m.get("part")))
                         ? addressTemplateValue(answersByVarKey.get(str(m.get("varKey"))), str(m.get("addrTemplate")))
                         : answerValue(answersByVarKey.get(str(m.get("varKey"))), str(m.get("part")), str(m.get("rowLabel")));
+                case "uniqueKey" -> uniqueKey(lead, str(m.get("timeFormat")), str(m.get("suffix")), str(m.get("ipDigits")));
                 case "builtin" -> builtinValue(str(m.get("value")), form, lead);
                 default -> str(m.get("value")); // fixed
             };
-            if (Boolean.TRUE.equals(m.get("digitsOnly"))) {
+            if (!"uniqueKey".equals(source) && Boolean.TRUE.equals(m.get("digitsOnly"))) {
                 value = value.replaceAll("\\D", "");
             }
             out.put(name, value);
@@ -312,14 +321,49 @@ public class OutboundWebhookService {
             case "submittedAt" -> lead.getCreatedAt() != null ? lead.getCreatedAt().toString() : "";
             case "formName" -> nn(form.getName());
             case "userAgent" -> nn(lead.getUserAgent());
+            case "landingUrl" -> lead.getLandingPageId() == null ? "" : users.findById(form.getOwnerId())
+                    .map(User::getSubdomain).filter(s -> !s.isBlank())
+                    .map(s -> "https://" + s + ".leadpot.kr/" + lead.getLandingPageId()).orElse("");
             case "referer" -> nn(lead.getReferer());
             default -> "";
         };
     }
 
-    private Result call(String url, String method, Map<String, String> params) {
+    // 재전송도 최초 저장된 접수 시각을 사용한다. 포맷은 관리자 선택지만 허용한다.
+    static String uniqueKey(Lead lead, String timeFormat, String suffix, String ipDigits) {
+        String pattern = switch (timeFormat) {
+            case "short" -> "yyMMddHHmmss";
+            case "date" -> "yyyyMMdd";
+            case "none" -> "";
+            default -> "yyyyMMddHHmmss";
+        };
+        String prefix = DateTimeFormatter.ofPattern(pattern, Locale.ROOT)
+                .withZone(ZoneId.of("Asia/Seoul")).format(lead.getCreatedAt());
+        if ("leadId".equals(suffix)) return prefix + lead.getId();
+        String digits = nn(lead.getSubmitterIp()).replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) {
+            throw new InvalidSubmissionException("고유 키를 생성할 접속 IP 숫자가 없습니다.");
+        }
+        int n = ipDigits.matches("[1-9]|1[0-2]") ? Integer.parseInt(ipDigits) : 6;
+        String padded = "0".repeat(n) + digits;
+        return prefix + padded.substring(padded.length() - n);
+    }
+
+    // 키를 만들 수 없는 건만 실패 처리한다. 일괄 전송의 나머지 건은 계속 진행한다.
+    private record Prepared(Map<String, String> params, String error) {}
+
+    private Prepared prepare(Form form, Lead lead) {
         try {
-            String encoded = encode(params);
+            return new Prepared(buildParams(form, lead), null);
+        } catch (InvalidSubmissionException e) {
+            return new Prepared(Map.of(), e.getMessage());
+        }
+    }
+
+    private Result call(String url, String method, Prepared prepared) {
+        if (prepared.error() != null) return new Result(false, null, prepared.error());
+        try {
+            String encoded = encode(prepared.params());
             HttpRequest.Builder b = HttpRequest.newBuilder().timeout(Duration.ofSeconds(8));
             HttpRequest req;
             if ("POST".equals(method)) {
