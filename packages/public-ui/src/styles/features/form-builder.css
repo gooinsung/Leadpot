@@ -695,6 +695,19 @@
   gap: 10px;
   margin: 14px 0 18px;
 }
+/* 단일 카드만 실제 높이가 화면 절반을 넘으면 목록 안에서 스크롤한다. */
+.sfr-options-single {
+  max-height: min(360px, 50vh);
+  max-height: min(360px, 50svh);
+  overflow-y: auto;
+}
+.sfr-options-single .sfr-opt {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.sfr-options-single .sfr-opt:focus-visible {
+  outline-offset: -3px;
+}
 .sfr-opt {
   text-align: left;
   border: 1.5px solid var(--border);

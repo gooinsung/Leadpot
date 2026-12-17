@@ -7,6 +7,7 @@ export * from "./api/client";
 export { ADDRESS_TOKENS, type AddressParts } from "./lib/addressParts";
 
 export { LandingView, floatingWrap } from "./components/LandingView";
+export { CardOptions } from "./components/CardOptions";
 export { PublicFormView } from "./components/PublicFormView";
 export { PublicFormPageView } from "./components/PublicFormPageView";
 export { HtmlBlock } from "./components/HtmlBlock";

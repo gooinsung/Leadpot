@@ -3,6 +3,7 @@ import type { FormBlock, FormInput } from "../../api/client";
 import { ConsentView } from "./ConsentView";
 import { FieldView } from "./BasicFormRenderer";
 import {
+  CardOptions,
   choiceAsField,
   descEmphasisClass,
   isCardAnswerType,
@@ -122,6 +123,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
 
       {!isContact ? (
         <ChoiceStep
+          key={step}
           block={choiceBlocks[step]}
           // 아직 안 만진 단계는 '기본 선택'을 그대로 보여준다(편집 중 값이 바뀌어도 즉시 반영).
           selected={selections[step] ?? defaultSelection(choiceBlocks[step])}
@@ -201,21 +203,8 @@ function ChoiceStep({
         </p>
       )}
       {isCardAnswerType(answerType) ? (
-        <div className="sfr-options">
-          {options.map((o, i) => (
-            <button
-              key={i}
-              type="button"
-              className={`sfr-opt ${selected.includes(i) ? "sel" : ""}`}
-              style={selected.includes(i) ? { borderColor: accent, background: `${accent}1f` } : undefined}
-              onClick={() => onToggle(i, multi)}
-            >
-              <span className="sfr-opt-t">{o.label || `선택지 ${i + 1}`}</span>
-              {o.desc && <span className="sfr-opt-d">{o.desc}</span>}
-            </button>
-          ))}
-          {options.length === 0 && <p className="dash-sub">선택지를 추가하세요.</p>}
-        </div>
+        <CardOptions preview options={options} selected={selected} multi={multi}
+          accent={accent} onPick={(i) => onToggle(i, multi)} />
       ) : (
         // 카드형이 아니면 기본형과 같은 입력 미리보기 — 제목은 위 질문이 대신한다.
         <FieldView block={choiceAsField(block)} accent={accent} bare />

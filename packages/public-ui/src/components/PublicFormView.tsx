@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CardOptions } from "./CardOptions";
 import { HtmlBlock } from "./HtmlBlock";
 import { SubmitCtaButton } from "./LandingCtaButton";
 import { ButtonChoiceInput } from "./ButtonChoiceInput";
@@ -668,14 +669,8 @@ function StepFlow(props: {
                   accent={style.accentColor}
                 />
               ) : isCardAnswerType(answerType) ? (
-                <div className="sfr-options">
-                  {opts.map((o, i) => (
-                    <button key={i} type="button" className={`sfr-opt ${sel.includes(i) ? "sel" : ""}`} style={sel.includes(i) ? { borderColor: style.accentColor, background: `${style.accentColor}1f` } : undefined} onClick={() => toggle(step, i, multi)}>
-                      <span className="sfr-opt-t">{o.label || `선택지 ${i + 1}`}</span>
-                      {o.desc && <span className="sfr-opt-d">{o.desc}</span>}
-                    </button>
-                  ))}
-                </div>
+                <CardOptions key={step} options={opts} selected={sel} multi={multi}
+                  accent={style.accentColor} onPick={(i) => toggle(step, i, multi)} />
               ) : (
                 // 카드형이 아니면 기본형과 같은 입력 컴포넌트 — 제목은 위 질문이 대신한다.
                 <LiveField
