@@ -963,3 +963,25 @@
     outline-offset: 2px;
   }
 }
+
+/* 단일 선택 진행 제한 안내. 모달 안에서 긴 메시지도 읽을 수 있도록 한다. */
+dialog.sfr-notice {
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 32px));
+  max-height: 85svh;
+  overflow-y: auto;
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface, white);
+  color: var(--text, #172033);
+  text-align: center;
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sfr-notice::backdrop { background: rgb(10 18 35 / 55%); }
+.sfr-notice strong { white-space: pre-wrap; }
+.sfr-notice p { margin: 10px 0 20px; font-size: 14px; }
+.sfr-notice .btn { width: 100%; min-height: 46px; color: white; background: #214cc9; }

@@ -4,6 +4,7 @@ import { ConsentView } from "./ConsentView";
 import { FieldView } from "./BasicFormRenderer";
 import {
   CardOptions,
+  useChoiceNotice,
   choiceAsField,
   descEmphasisClass,
   isCardAnswerType,
@@ -88,6 +89,8 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
     }
   }, [step]);
 
+  const { stopIfBlocked, notice } = useChoiceNotice(autoAdvanceTimer);
+
   function toggleOption(stepIdx: number, optIdx: number, multi: boolean) {
     setSelections((prev) => {
       const cur = prev[stepIdx] ?? [];
@@ -96,7 +99,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
       else next = [optIdx];
       return { ...prev, [stepIdx]: next };
     });
-    if (!multi) {
+    if (!multi && !stopIfBlocked(choiceBlocks[stepIdx], optIdx)) {
       if (autoAdvanceTimer.current) clearTimeout(autoAdvanceTimer.current);
       autoAdvanceTimer.current = setTimeout(() => setStep((prev) => prev + 1), 100);
     }
@@ -111,6 +114,7 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
 
   return (
     <div className="sfr">
+      {notice}
       <div className="sfr-head">
         <span>
           {isContact ? (calculator ? calculator.contactStepLabel ?? "진단 결과" : "마지막 단계") : `질문 ${step + 1} / ${choiceBlocks.length}`}
@@ -165,7 +169,10 @@ export function StepFormRenderer({ form }: { form: FormInput }) {
             className="btn"
             type="button"
             style={{ flex: 1, background: s.accentColor, color: s.accentText }}
-            onClick={() => setStep((prev) => prev + 1)}
+            onClick={() => {
+              const selected = selections[step] ?? defaultSelection(choiceBlocks[step]);
+              if (!stopIfBlocked(choiceBlocks[step], selected[0])) setStep((prev) => prev + 1);
+            }}
           >
             다음
           </button>

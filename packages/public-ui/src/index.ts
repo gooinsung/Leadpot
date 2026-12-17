@@ -89,3 +89,5 @@ export { initPixels, firePixelLead, type PixelConfig } from "./lib/pixels";
 export { currentSubdomain, appBaseUrl, setAppBaseUrl, consentDocUrl, publicSiteUrl } from "./lib/site";
 export { findCalculator, CALCULATORS } from "./lib/calculators/registry";
 export type { CalcView, CalculatorDef } from "./lib/calculators/types";
+
+export { useChoiceNotice } from "./components/ChoiceNotice";

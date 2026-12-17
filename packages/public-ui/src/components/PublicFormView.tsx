@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { blockedMessage, useChoiceNotice } from "./ChoiceNotice";
 import { CardOptions } from "./CardOptions";
 import { HtmlBlock } from "./HtmlBlock";
 import { SubmitCtaButton } from "./LandingCtaButton";
@@ -213,6 +214,8 @@ export function PublicFormView({
           if (e) return e;
         } else if (isCardAnswerType(stepAnswerType(b))) {
           const label = (b.content?.question as string) || "질문";
+          const denied = blockedMessage(b, choices[i]?.[0]);
+          if (denied) return denied;
           if (b.content?.required === true && (choices[i] ?? []).length === 0) return `'${label}' 항목을 선택해주세요.`;
         } else {
           const e = fieldBlockError(choiceAsField(b), values[`s${i}`]);
@@ -555,6 +558,8 @@ function StepFlow(props: {
     }
   }, [step]);
 
+  const { stopIfBlocked, notice } = useChoiceNotice(autoAdvanceTimer);
+
   function toggle(si: number, oi: number, multi: boolean) {
     setStepError("");
     setChoices((prev) => {
@@ -564,7 +569,7 @@ function StepFlow(props: {
     });
     // 단일 선택(카드·목록)은 "다음"을 안 눌러도 고르면 바로 다음 단계로 넘어간다.
     // 선택 표시가 아주 잠깐 눈에 보이도록 최소한의 여유(100ms)만 둔다.
-    if (!multi) scheduleAdvance();
+    if (!multi && !stopIfBlocked(choiceBlocks[si], oi)) scheduleAdvance();
   }
   /** 직업 칩 — 단일 선택이지만 아래 소득 칸을 채워야 하므로 자동으로 넘기지 않는다. */
   function pickJob(si: number, oi: number) {
@@ -585,6 +590,7 @@ function StepFlow(props: {
       setStep((s) => s + 1);
       return;
     }
+    if (stopIfBlocked(b, choices[step]?.[0])) return;
     if (stepAnswerType(b) === "job_income") {
       const e = jobIncomeError(jobValueAt(b, choices[step]), values[`s${step}`] ?? "", b.content?.required === true);
       if (e) {
@@ -617,6 +623,7 @@ function StepFlow(props: {
 
   return (
     <div className="sfr">
+      {notice}
       <div className="sfr-topbar">
         <div className="sfr-head">
           <span>{isContact ? (hasCalc ? calcContactStepLabel : "마지막 단계") : `질문 ${step + 1} / ${choiceBlocks.length}`}</span>

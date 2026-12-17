@@ -200,7 +200,7 @@ interface StepData {
   placeholder: string;
   required: boolean;
   /** saveAs: DB 저장값 — 비면 label 을 저장한다(방문자에게 보이는 것과 저장되는 것을 다르게). */
-  options: { label: string; desc: string; value?: string; saveAs?: string }[];
+  options: { label: string; desc: string; value?: string; saveAs?: string; blockMessage?: string }[];
   /** '라디오 묶음'의 질문 목록 — 질문마다 options 중 하나를 고른다. */
   rows?: string[];
   /**
@@ -507,11 +507,12 @@ export function FormEditPage() {
               answerType: stepAnswerType(b), // 구 '목록형'(list_single/list_multi)은 라디오·체크박스로 열린다
               placeholder: (b.content?.placeholder as string) || "",
               required: b.content?.required === true,
-              options: ((b.content?.options as { label: string; desc: string; value?: string; saveAs?: string }[]) || []).map((o) => ({
+              options: ((b.content?.options as StepData["options"]) || []).map((o) => ({
                 label: o.label ?? "",
                 desc: o.desc ?? "",
                 value: o.value,
                 saveAs: o.saveAs,
+                blockMessage: o.blockMessage,
               })),
               rows: (b.content?.rows as string[] | undefined) ?? [],
               defaultIndex: typeof b.content?.defaultIndex === "number" ? (b.content.defaultIndex as number) : null,
@@ -656,7 +657,7 @@ export function FormEditPage() {
   function moveStep(i: number, dir: -1 | 1) {
     setSteps((prev) => swap(prev, i, i + dir));
   }
-  function patchOption(si: number, oi: number, patch: Partial<{ label: string; desc: string; value: string; saveAs: string }>) {
+  function patchOption(si: number, oi: number, patch: Partial<StepData["options"][number]>) {
     setSteps((prev) =>
       prev.map((s, idx) =>
         idx === si ? { ...s, options: s.options.map((o, oidx) => (oidx === oi ? { ...o, ...patch } : o)) } : s,
@@ -859,6 +860,20 @@ export function FormEditPage() {
 
   async function onSave() {
     setError("");
+    if (formType === "STEP") {
+      for (const [i, item] of steps.entries()) {
+        if (item.answerType !== "single") continue;
+        const empty = item.options.findIndex((o) => o.blockMessage != null && !o.blockMessage.trim());
+        if (empty >= 0) {
+          toast.error(`${i + 1}단계 ${empty + 1}번 선택지의 진행 차단 안내를 입력해주세요.`);
+          return;
+        }
+        if (item.options.length && item.options.every((o) => o.blockMessage)) {
+          toast.error(`${i + 1}단계에 진행 가능한 선택지를 하나 이상 남겨주세요.`);
+          return;
+        }
+      }
+    }
     setSaving(true);
     try {
       if (isNew) {
@@ -1154,29 +1169,49 @@ export function FormEditPage() {
                           )}
                           <label className="mini-label">선택지{s.answerType === "radio_group" ? " (모든 질문에 공통)" : ""}</label>
                           {s.options.map((o, oi) => (
-                            <div className="opt-row" key={oi}>
-                              <input className="input" placeholder="선택지 제목" value={o.label} onChange={(e) => patchOption(i, oi, { label: e.target.value })} />
-                              {!OPTION_DESC_HIDDEN_TYPES.includes(s.answerType) && (
-                                <input className="input" placeholder="설명(선택)" value={o.desc} onChange={(e) => patchOption(i, oi, { desc: e.target.value })} />
-                              )}
-                              {s.answerType !== "job_income" && <input
-                                className="input"
-                                placeholder="DB 저장값(선택)"
-                                title="방문자에게는 선택지 제목이 보이고, 리드(DB)에는 이 값이 저장됩니다. 비우면 제목 그대로 저장됩니다."
-                                value={o.saveAs ?? ""}
-                                onChange={(e) => patchOption(i, oi, { saveAs: e.target.value })}
-                              />}
-                              {/* 계산 입력의 선택지는 계산에 들어가는 숫자를 따로 갖는다 — 비면 계산이 0으로 처리된다. */}
-                              {s.calcInput && (
-                                <input
+                            <div key={oi}>
+                              <div className="opt-row">
+                                <input className="input" placeholder="선택지 제목" value={o.label} onChange={(e) => patchOption(i, oi, { label: e.target.value })} />
+                                {!OPTION_DESC_HIDDEN_TYPES.includes(s.answerType) && (
+                                  <input className="input" placeholder="설명(선택)" value={o.desc} onChange={(e) => patchOption(i, oi, { desc: e.target.value })} />
+                                )}
+                                {s.answerType !== "job_income" && <input
                                   className="input"
-                                  style={{ maxWidth: 110 }}
-                                  placeholder="계산값"
-                                  value={o.value ?? ""}
-                                  onChange={(e) => patchOption(i, oi, { value: e.target.value })}
-                                />
+                                  placeholder="DB 저장값(선택)"
+                                  title="방문자에게는 선택지 제목이 보이고, 리드(DB)에는 이 값이 저장됩니다. 비우면 제목 그대로 저장됩니다."
+                                  value={o.saveAs ?? ""}
+                                  onChange={(e) => patchOption(i, oi, { saveAs: e.target.value })}
+                                />}
+                                {/* 계산 입력의 선택지는 계산에 들어가는 숫자를 따로 갖는다 — 비면 계산이 0으로 처리된다. */}
+                                {s.calcInput && (
+                                  <input
+                                    className="input"
+                                    style={{ maxWidth: 110 }}
+                                    placeholder="계산값"
+                                    value={o.value ?? ""}
+                                    onChange={(e) => patchOption(i, oi, { value: e.target.value })}
+                                  />
+                                )}
+                                <button className="btn btn-ghost btn-sm danger" onClick={() => removeOption(i, oi)}>×</button>
+                              </div>
+                              {s.answerType === "single" && (
+                                <div style={{ marginBottom: 14 }}>
+                                  <label className="fr-check">
+                                    <input type="checkbox" checked={o.blockMessage != null}
+                                      onChange={(e) => patchOption(i, oi, { blockMessage: e.target.checked ? "" : undefined })} />
+                                    선택 시 안내 후 진행 차단
+                                  </label>
+                                  {o.blockMessage != null && (
+                                    <>
+                                      <textarea className="input" rows={2} style={{ marginTop: 6 }}
+                                        aria-label={`${o.label || oi + 1} 진행 차단 안내`}
+                                        placeholder="예) 현재 서울 거주자만 신청할 수 있습니다."
+                                        value={o.blockMessage} onChange={(e) => patchOption(i, oi, { blockMessage: e.target.value })} />
+                                      <span className="field-optional">하단에 “잘못 입력하셨다면 다시 선택해주세요.”가 자동으로 표시됩니다.</span>
+                                    </>
+                                  )}
+                                </div>
                               )}
-                              <button className="btn btn-ghost btn-sm danger" onClick={() => removeOption(i, oi)}>×</button>
                             </div>
                           ))}
                           <button className="btn btn-ghost btn-sm" onClick={() => addOption(i)}>+ 선택지</button>
