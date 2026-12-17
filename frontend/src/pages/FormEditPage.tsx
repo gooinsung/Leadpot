@@ -171,7 +171,10 @@ function SectionHead({ title, open, onToggle }: { title: string; open: boolean; 
  */
 interface OutboundWebhookParam {
   name: string;
-  source: "fixed" | "answer" | "builtin";
+  source: "fixed" | "answer" | "builtin" | "uniqueKey";
+  timeFormat?: "full" | "short" | "date" | "none";
+  suffix?: "ip" | "leadId";
+  ipDigits?: number;
   value: string;
   varKey?: string;
   /** true 면 값에서 숫자만 남겨 보낸다(예: 텐핑 {#ITEM_NOH#} — 하이픈 없는 연락처). */
@@ -1737,11 +1740,18 @@ export function FormEditPage() {
                           className="input"
                           style={{ maxWidth: 130 }}
                           value={p.source}
-                          onChange={(e) => patchOutboundParam(i, { source: e.target.value as OutboundWebhookParam["source"] })}
+                          onChange={(e) => {
+                            const source = e.target.value as OutboundWebhookParam["source"];
+                            patchOutboundParam(i, {
+                              source, digitsOnly: false, value: "",
+                              name: source === "uniqueKey" && !p.name.trim() ? "unique_key" : p.name,
+                            });
+                          }}
                         >
                           <option value="fixed">고정값</option>
                           <option value="answer">답변 항목</option>
                           <option value="builtin">시스템 값</option>
+                          <option value="uniqueKey">고유 키 생성</option>
                         </select>
                         {p.source === "answer" ? (
                           <select
@@ -1769,7 +1779,10 @@ export function FormEditPage() {
                             <option value="formName">리드폼 이름</option>
                             <option value="userAgent">User-Agent(브라우저 정보)</option>
                             <option value="referer">유입 경로(Referer)</option>
+                            <option value="landingUrl">랜딩 URL (랜딩 번호 포함)</option>
                           </select>
+                        ) : p.source === "uniqueKey" ? (
+                          <KeyOptions param={p} patch={(change) => patchOutboundParam(i, change)} />
                         ) : (
                           <input
                             className="input"
@@ -2489,4 +2502,39 @@ function BlockFields({
     default:
       return <p className="dash-sub" style={{ margin: 0 }}>추가 설정 없음</p>;
   }
+}
+
+function KeyOptions({ param, patch }: {
+  param: OutboundWebhookParam;
+  patch: (change: Partial<OutboundWebhookParam>) => void;
+}) {
+  const format = param.timeFormat ?? "full";
+  const digits = param.ipDigits ?? 6;
+  const ip = param.suffix !== "leadId";
+  const prefix = { full: "20261216103045", short: "261216103045", date: "20261216", none: "" }[format];
+  const example = prefix + (ip ? "19216828108".padStart(12, "0").slice(-digits) : "12345");
+  return (
+    <div style={{ flex: "1 1 280px", display: "grid", gap: 6 }}>
+      <select className="input" aria-label="접수 시각 형식" value={format}
+        onChange={(e) => patch({ timeFormat: e.target.value as OutboundWebhookParam["timeFormat"] })}>
+        <option value="full">접수 일시 · YYYYMMDDhhmmss (한국 시간)</option>
+        <option value="short">접수 일시 · YYMMDDhhmmss (한국 시간)</option>
+        <option value="date">접수 날짜 · YYYYMMDD (한국 시간)</option>
+        <option value="none">접수 시각 제외</option>
+      </select>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <select className="input" aria-label="키 뒷부분" style={{ flex: "1 1 130px" }} value={param.suffix ?? "ip"}
+          onChange={(e) => patch({ suffix: e.target.value as OutboundWebhookParam["suffix"] })}>
+          <option value="ip">접속 IP 끝 숫자</option>
+          <option value="leadId">리드 번호</option>
+        </select>
+        {ip && <select className="input" aria-label="IP 자릿수" style={{ flex: "1 1 90px" }} value={digits}
+          onChange={(e) => patch({ ipDigits: Number(e.target.value) })}>
+          {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}자리</option>)}
+        </select>}
+      </div>
+      <small>예시 <code>{example}</code> {ip ? `(${example.length}자리)` : "(리드 번호에 따라 길이 변동)"}</small>
+      {ip && <small className="dash-sub">IP에서 숫자만 남기고 부족한 앞자리는 0으로 채웁니다. 같은 시각에 IP 끝자리가 같으면 키가 겹칠 수 있습니다.</small>}
+    </div>
+  );
 }
