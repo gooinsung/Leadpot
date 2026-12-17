@@ -255,6 +255,37 @@ class InboxTest {
     }
 
     @Test
+    void successReviewKeepsDeliveryAndReadState() {
+        Lead l = leadRepository.findByFormIdInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(formA.getId())).get(0);
+        Long id = l.getId();
+        var now = java.time.Instant.now();
+        for (String status : new String[] { null, "PENDING", "FAILED" }) {
+            l.setOutboundWebhookResult(status, null, null, now);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> leadService.reviewOutboundWebhook(owner.getId(), id, true))
+                    .isInstanceOf(com.leadpot.common.error.InvalidSubmissionException.class);
+        }
+        l.setOutboundWebhookResult("SUCCESS", 200, "ok", now);
+        assertThat(failedView().total()).isZero();
+        var marked = leadService.reviewOutboundWebhook(owner.getId(), id, true);
+        assertThat(marked.outboundWebhookStatus()).isEqualTo("SUCCESS");
+        assertThat(marked.outboundWebhookCode()).isEqualTo(200);
+        assertThat(marked.outboundWebhookResponse()).isEqualTo("ok");
+        assertThat(marked.outboundWebhookSentAt()).isEqualTo(now);
+        assertThat(marked.seenAt()).isNull();
+        assertThat(marked.outboundWebhookReviewAt()).isNotNull();
+        var view = failedView();
+        assertThat(view.counts().outboundFailed()).isEqualTo(1);
+        assertThat(view.items()).singleElement().satisfies(item ->
+                assertThat(item.outboundWebhookReviewAt()).isEqualTo(marked.outboundWebhookReviewAt()));
+        leadService.reviewOutboundWebhook(owner.getId(), id, false);
+        assertThat(failedView().total()).isZero();
+        leadService.reviewOutboundWebhook(owner.getId(), id, true);
+        l.setOutboundWebhookResult("SUCCESS", 201, "ok", now);
+        assertThat(l.getOutboundWebhookReviewAt()).isNull();
+        assertThat(failedView().total()).isZero();
+    }
+
+    @Test
     @DisplayName("전달 실패 확인처리 — '전달 실패' 보기·숫자에서 빠지고, 취소하거나 다시 실패하면 돌아온다")
     void outboundFailedAck() {
         List<Lead> leads = leadRepository.findByFormIdInAndDeletedAtIsNullOrderByCreatedAtDesc(

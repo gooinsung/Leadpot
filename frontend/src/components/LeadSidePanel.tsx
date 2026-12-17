@@ -11,6 +11,7 @@ import {
   resolveAsRequest,
   retryOutboundWebhook,
   ackOutboundWebhook,
+  reviewOutboundWebhook,
   getForm,
   updateLeadStatus,
   updateLeadAnswers,
@@ -205,20 +206,19 @@ export function LeadSidePanel({
     }
   }
 
-  /**
-   * 외부 API 전달 실패 확인처리 / 취소(2026-12-01) — 중복 접수처럼 다시 보내도 소용없는 실패를
-   * '전달 실패' 보기에서 뺀다. 결과는 그대로 남는다.
-   */
+  // 실패는 확인 시 목록에서 제외하고, 성공은 미확인으로 표시한 경우에만 목록에 넣는다.
   async function ackWebhook(ack: boolean) {
     if (!lead || busy) return;
     setBusy(true);
     setError("");
     try {
-      const updated = await ackOutboundWebhook(leadId, ack);
+      const updated = lead.outboundWebhookStatus === "SUCCESS"
+        ? await reviewOutboundWebhook(leadId, !ack)
+        : await ackOutboundWebhook(leadId, ack);
       setLead(updated);
       onChanged?.(updated);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "확인처리에 실패했습니다.");
+      setError(e instanceof ApiError ? e.message : "전달 확인 상태를 변경하지 못했습니다.");
     } finally {
       setBusy(false);
     }
@@ -469,6 +469,12 @@ export function LeadSidePanel({
           <span className="ip-v">{fmtDateTime(lead.outboundWebhookAckedAt)}</span>
         </div>
       )}
+      {webhookStatus === "SUCCESS" && lead.outboundWebhookReviewAt && (
+        <div className="ip-answer">
+          <span className="ip-k">전달 미확인</span>
+          <span className="ip-v">{fmtDateTime(lead.outboundWebhookReviewAt)}</span>
+        </div>
+      )}
       {!webhookStatus && (
         <p className="dash-sub" style={{ margin: "4px 0 0" }}>외부 API 전달 연동을 켜기 전에 들어온 DB입니다.</p>
       )}
@@ -477,7 +483,20 @@ export function LeadSidePanel({
           <button className="btn btn-ghost btn-sm" disabled={busy} onClick={retryWebhook}>
             {webhookStatus ? "재시도" : "지금 전송"}
           </button>
-          {/* 실패를 봤다고 표시 → '전달 실패' 보기에서 빠진다. 다시 전송해 새로 실패하면 다시 보인다. */}
+          {webhookStatus === "SUCCESS" && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={() => ackWebhook(Boolean(lead.outboundWebhookReviewAt))}
+              title={lead.outboundWebhookReviewAt
+                ? "전달 실패·미확인 목록에서 뺍니다."
+                : "재전송 없이 전달 실패·미확인 목록에 추가합니다."}
+            >
+              {lead.outboundWebhookReviewAt ? "확인으로 처리" : "미확인으로 처리"}
+            </button>
+          )}
+          {/* 실패를 봤다고 표시 → '전달 실패·미확인' 보기에서 빠진다. 다시 전송해 새로 실패하면 다시 보인다. */}
           {webhookStatus === "FAILED" && (
             <button
               className="btn btn-ghost btn-sm"
@@ -485,8 +504,8 @@ export function LeadSidePanel({
               onClick={() => ackWebhook(!lead.outboundWebhookAckedAt)}
               title={
                 lead.outboundWebhookAckedAt
-                  ? "확인처리를 취소하고 다시 '전달 실패'에 표시합니다."
-                  : "이 실패를 확인했다고 표시해 '전달 실패' 목록에서 뺍니다. 결과는 그대로 남습니다."
+                  ? "확인처리를 취소하고 다시 '전달 실패·미확인'에 표시합니다."
+                  : "이 실패를 확인했다고 표시해 '전달 실패·미확인' 목록에서 뺍니다. 결과는 그대로 남습니다."
               }
             >
               {lead.outboundWebhookAckedAt ? "확인 취소" : "확인처리"}

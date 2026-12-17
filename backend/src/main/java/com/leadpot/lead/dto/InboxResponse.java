@@ -37,7 +37,8 @@ public record InboxResponse(
             /** 외부 API 전달(V40) 최신 결과 — SUCCESS | FAILED | null(전달한 적 없음). 목록의 '전달 실패' 표시용. */
             String outboundWebhookStatus,
             /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
-            java.time.Instant outboundWebhookAckedAt) {
+            java.time.Instant outboundWebhookAckedAt,
+            Instant outboundWebhookReviewAt) {
     }
 
     /** 사이드 rail 카운트(전체 기준). */
@@ -45,7 +46,7 @@ public record InboxResponse(
             long all,
             long unseen,
             long today,
-            /** 외부 API 전달 최신 결과가 실패이고 확인처리 안 한 리드 수(다른 필터 안에서). 0 이면 화면이 '전달 실패' 탭을 숨긴다. */
+            /** 외부 전달 확인이 필요한 실패 및 수동 미확인 성공 건수. */
             long outboundFailed,
             List<FormCount> byForm,
             /** 분야별 리드 수(V35) — 분야 드롭다운 옵션. 분야가 새겨진 리드만, 많은 순. */

@@ -116,6 +116,16 @@ public class LeadController {
         return leadService.retryOutboundWebhook(userId(jwt), id);
     }
 
+    @PostMapping("/{id}/webhook-out/review")
+    public LeadResponse markOutboundForReview(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return leadService.reviewOutboundWebhook(userId(jwt), id, true);
+    }
+
+    @DeleteMapping("/{id}/webhook-out/review")
+    public LeadResponse clearOutboundReview(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return leadService.reviewOutboundWebhook(userId(jwt), id, false);
+    }
+
     /** 외부 API 전달 실패 확인처리 — 인박스 '전달 실패' 보기에서 뺀다(결과는 그대로). */
     @PostMapping("/{id}/webhook-out/ack")
     public LeadResponse ackOutboundWebhook(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {

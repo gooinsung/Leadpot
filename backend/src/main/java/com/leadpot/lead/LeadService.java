@@ -283,10 +283,7 @@ public class LeadService {
     }
 
     /**
-     * '외부 API 전달 실패' 보기 포함(2026-11-01 사용자 지시) — {@code outboundFailed} 면 <b>가장 최근 전달 결과가 실패</b>인
-     * 리드만. 리드에는 최신 시도 결과만 남으므로(V40, 재전송하면 덮어씀) {@code outbound_webhook_status = FAILED} 가 곧
-     * '최근 내역이 실패'다 — 재전송에 성공한 리드는 자동으로 빠진다. 오늘·미확인처럼 세그먼트 보기라 숫자는
-     * 다른 필터 안에서 센다({@code counts.outboundFailed}).
+     * outboundFailed 필터와 집계에는 미처리 실패 및 마케터가 미확인으로 표시한 성공을 포함한다.
      */
     @Transactional(readOnly = true)
     public InboxResponse inbox(Long ownerId, String status, String q, Long formId, String category,
@@ -417,11 +414,11 @@ public class LeadService {
                 todayCount++;
             }
             // 확인처리(V50)한 실패는 뺀다 — 마케터가 이미 보고 넘긴 건이다.
-            boolean isOutboundFailed = l.isOutboundFailureOpen();
-            if (isOutboundFailed) {
+            boolean needsReview = l.needsOutboundReview();
+            if (needsReview) {
                 outboundFailedCount++;
             }
-            if ((unseen && !isUnseen) || (today && !isToday) || (outboundFailed && !isOutboundFailed)) {
+            if ((unseen && !isUnseen) || (today && !isToday) || (outboundFailed && !needsReview)) {
                 continue;
             }
             filtered.add(l);
@@ -447,7 +444,7 @@ public class LeadService {
                         l.getCategory(),
                         l.getAnswers(), l.getStatus(), l.statusKey(), l.getTags(), l.getUtm(),
                         l.getCreatedAt(), l.getSeenAt(), l.getOutboundWebhookStatus(),
-                        l.getOutboundWebhookAckedAt()))
+                        l.getOutboundWebhookAckedAt(), l.getOutboundWebhookReviewAt()))
                 .toList();
 
         return new InboxResponse(items, filtered.size(), pageIndex, pageSize,
@@ -906,6 +903,19 @@ public class LeadService {
             throw new com.leadpot.common.error.InvalidSubmissionException("전달 실패한 DB만 확인처리할 수 있습니다.");
         }
         lead.setOutboundWebhookAckedAt(ack ? java.time.Instant.now() : null);
+        return LeadResponse.from(lead);
+    }
+
+    /** 성공 결과는 유지하고 확인이 필요한지 여부만 변경한다. */
+    @Transactional
+    public LeadResponse reviewOutboundWebhook(Long ownerId, Long leadId, boolean review) {
+        Lead lead = requireOwnedLead(ownerId, leadId);
+        if (!"SUCCESS".equals(lead.getOutboundWebhookStatus())) {
+            throw new com.leadpot.common.error.InvalidSubmissionException("전달 성공 건만 미확인으로 처리할 수 있습니다.");
+        }
+        if (review != (lead.getOutboundWebhookReviewAt() != null)) {
+            lead.setOutboundWebhookReviewAt(review ? java.time.Instant.now() : null);
+        }
         return LeadResponse.from(lead);
     }
 
