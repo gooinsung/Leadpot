@@ -198,6 +198,7 @@ interface StepData {
   descriptionEmphasis?: string;
   answerType: string;
   placeholder: string;
+  defaultText?: string;
   required: boolean;
   /** saveAs: DB 저장값 — 비면 label 을 저장한다(방문자에게 보이는 것과 저장되는 것을 다르게). */
   options: { label: string; desc: string; value?: string; saveAs?: string; blockMessage?: string }[];
@@ -505,6 +506,7 @@ export function FormEditPage() {
               description: (b.content?.description as string) || "",
               descriptionEmphasis: descEmphasisLevel(b.content?.descriptionEmphasis),
               answerType: stepAnswerType(b), // 구 '목록형'(list_single/list_multi)은 라디오·체크박스로 열린다
+              defaultText: (b.content?.defaultText as string) ?? "",
               placeholder: (b.content?.placeholder as string) || "",
               required: b.content?.required === true,
               options: ((b.content?.options as StepData["options"]) || []).map((o) => ({
@@ -706,6 +708,7 @@ export function FormEditPage() {
               answerType: s.answerType,
               selectType: s.answerType === "multi" ? "multi" : "single", // 하위호환
               placeholder: s.placeholder,
+              defaultText: s.answerType === "text" || s.answerType === "textarea" ? s.defaultText || undefined : undefined,
               required: s.required,
               options: OPTION_ANSWER_TYPES.includes(s.answerType) ? s.options : [],
               rows: s.answerType === "radio_group" ? s.rows ?? [] : [],
@@ -1243,7 +1246,7 @@ export function FormEditPage() {
                           </div>
                           <FieldTypeExtras
                             type={s.answerType}
-                            values={{ minDate: s.minDate, maxDate: s.maxDate, minNumber: s.minNumber, maxNumber: s.maxNumber, jibun: s.jibun }}
+                            values={{ defaultText: s.defaultText, minDate: s.minDate, maxDate: s.maxDate, minNumber: s.minNumber, maxNumber: s.maxNumber, jibun: s.jibun }}
                             onChange={(p) => patchStep(i, p)}
                           />
                         </>
@@ -2189,6 +2192,7 @@ function isAddressType(t: string | null | undefined): boolean {
 }
 
 type FieldExtraValues = {
+  defaultText?: string;
   minDate?: string;
   maxDate?: string;
   minNumber?: string;
@@ -2206,6 +2210,21 @@ type FieldExtraValues = {
  *  - 버튼 선택: 단일/다중 · 가로/세로 정렬. 사용자 지시 2026-10-31.
  */
 function FieldTypeExtras({ type, values, onChange }: { type: string; values: FieldExtraValues; onChange: (p: FieldExtraValues) => void }) {
+  if (type === "text" || type === "textarea") {
+    const value = values.defaultText ?? "";
+    const update = (text: string) => onChange({ defaultText: text || undefined });
+    return (
+      <div className="field">
+        <label>기본값(선택)</label>
+        {type === "textarea" ? (
+          <textarea className="input" aria-label="기본값" rows={3} value={value} onChange={(e) => update(e.target.value)} />
+        ) : (
+          <input className="input" aria-label="기본값" value={value.replace(/[\r\n]+/g, " ")} onChange={(e) => update(e.target.value)} />
+        )}
+        <span className="field-optional">입력란에 미리 채워집니다. 방문자가 수정하지 않으면 이 값으로 접수됩니다.</span>
+      </div>
+    );
+  }
   if (type === "button_choice") {
     const layout = buttonChoiceLayout(values.layout);
     return (
@@ -2490,6 +2509,7 @@ function BlockFields({
           <FieldTypeExtras
             type={block.fieldType ?? "text"}
             values={{
+              defaultText: block.options?.defaultText as string | undefined,
               minDate: block.options?.minDate as string | undefined,
               maxDate: block.options?.maxDate as string | undefined,
               minNumber: block.options?.minNumber as string | undefined,

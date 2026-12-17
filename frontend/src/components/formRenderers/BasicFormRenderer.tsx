@@ -93,7 +93,7 @@ export function FieldView({ block, accent, bare }: { block: FormBlock; accent: s
         <p className={`field-desc${descEmphasisClass(block.content?.descriptionEmphasis)}`}>{block.content?.description as string}</p>
       )}
       {type === "textarea" ? (
-        <textarea className="input" placeholder={block.placeholder ?? ""} rows={3} readOnly />
+        <textarea className="input" value={fieldDefaultValue(block) ?? ""} placeholder={block.placeholder ?? ""} rows={3} readOnly />
       ) : type === "select" ? (
         <select className="input" value={defaultChoice} onChange={() => {}}>
           <option value="" disabled>
@@ -136,7 +136,7 @@ export function FieldView({ block, accent, bare }: { block: FormBlock; accent: s
       ) : type === "address" || type === "address_detail" ? (
         <AddressInput value="" onChange={() => {}} placeholder={block.placeholder ?? ""} readOnly withDetail={type === "address_detail"} />
       ) : (
-        <input className="input" type={inputType} placeholder={block.placeholder ?? ""} readOnly />
+        <input className="input" type={inputType} value={fieldDefaultValue(block) ?? ""} placeholder={block.placeholder ?? ""} readOnly />
       )}
     </div>
   );
