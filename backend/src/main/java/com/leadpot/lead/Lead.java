@@ -156,6 +156,9 @@ public class Lead {
     @Column(name = "outbound_webhook_acked_at")
     private Instant outboundWebhookAckedAt;
 
+    @Column(name = "outbound_webhook_review_at")
+    private Instant outboundWebhookReviewAt;
+
     public Long getId() {
         return id;
     }
@@ -408,6 +411,7 @@ public class Lead {
         this.outboundWebhookSentAt = sentAt;
         // 새 결과 = 새 판단 대상. 다시 실패하면 '전달 실패'에 다시 보여야 한다.
         this.outboundWebhookAckedAt = null;
+        this.outboundWebhookReviewAt = null;
     }
 
     public Instant getOutboundWebhookAckedAt() {
@@ -419,8 +423,17 @@ public class Lead {
         this.outboundWebhookAckedAt = at;
     }
 
-    /** 인박스 '전달 실패'에 보일 리드인가 — 최신 결과가 실패이고 아직 확인처리하지 않았다. */
-    public boolean isOutboundFailureOpen() {
-        return "FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null;
+    public Instant getOutboundWebhookReviewAt() {
+        return outboundWebhookReviewAt;
+    }
+
+    public void setOutboundWebhookReviewAt(Instant at) {
+        this.outboundWebhookReviewAt = at;
+    }
+
+    /** 아직 확인하지 않은 실패와 직접 미확인으로 표시한 성공만 모은다. */
+    public boolean needsOutboundReview() {
+        return ("FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null)
+                || ("SUCCESS".equals(outboundWebhookStatus) && outboundWebhookReviewAt != null);
     }
 }

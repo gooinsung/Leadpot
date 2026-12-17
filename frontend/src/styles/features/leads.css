@@ -208,6 +208,7 @@
 /* 세그먼트(전체/오늘/미확인) — 활성 = surface 배경 + 인디고 글자 + 얕은 그림자(가이드 §2) */
 .il-seg {
   display: inline-flex;
+  flex-wrap: wrap;
   background: var(--surface-2);
   border-radius: var(--radius-pill);
   padding: 3px;
@@ -579,4 +580,9 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
   white-space: nowrap;
   color: #c0202d;
   background: color-mix(in srgb, #e03131 12%, transparent);
+}
+
+.il-outfail.il-review {
+  color: var(--indigo-strong);
+  background: color-mix(in srgb, var(--indigo) 12%, transparent);
 }

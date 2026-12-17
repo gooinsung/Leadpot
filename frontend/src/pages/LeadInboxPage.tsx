@@ -59,7 +59,7 @@ function useIsNarrow(): boolean {
  */
 export function LeadInboxPage() {
   // 세그먼트(전체/오늘/미확인) + 셀렉트 3개(상태/폼/기간)
-  // 전달 실패 = 외부 API 전달(아웃바운드 웹훅) 최신 결과가 실패인 리드(2026-11-01). 재전송에 성공하면 빠진다.
+  // 전달 검토 목록은 읽음 상태와 독립적으로 미처리 실패와 수동 미확인 성공을 모은다.
   const [view, setView] = useState<"all" | "today" | "unseen" | "outboundFailed">("all");
   const [statusFilter, setStatusFilter] = useState("");
   const [formFilter, setFormFilter] = useState<number | null>(null);
@@ -472,10 +472,10 @@ export function LeadInboxPage() {
                   ["all", "전체", counts?.all],
                   ["today", "오늘", counts?.today],
                   ["unseen", "미확인", counts?.unseen],
-                  ["outboundFailed", "전달 실패", counts?.outboundFailed],
+                  ["outboundFailed", "전달 실패·미확인", counts?.outboundFailed],
                 ] as const
               )
-                // '전달 실패'는 실패가 있을 때만(외부 API 전달을 안 쓰는 계정엔 안 보인다). 보고 있는 중엔 0이 돼도 남긴다.
+                // 전달 확인이 필요한 건이 있을 때만(외부 API 전달을 안 쓰는 계정엔 안 보인다). 보고 있는 중엔 0이 돼도 남긴다.
                 .filter(([key, , n]) => key !== "outboundFailed" || (n ?? 0) > 0 || view === key)
                 .map(([key, label, n]) => (
                 <button
@@ -731,6 +731,11 @@ function InboxCard({
         <span className="tnum" style={{ flex: "none" }}>{phone ? maskPhone(phone) : "—"}</span>
         {item.category && (
           <span className="il-cat" title={`분야: ${item.category}`}>{item.category}</span>
+        )}
+        {item.outboundWebhookStatus === "SUCCESS" && item.outboundWebhookReviewAt && (
+          <span className="il-outfail il-review" title="외부 전송은 성공했으며 미확인으로 표시한 건입니다.">
+            전달 미확인
+          </span>
         )}
         {item.outboundWebhookStatus === "FAILED" && !item.outboundWebhookAckedAt && (
           <span className="il-outfail" title="외부 API 전달 최신 결과가 실패입니다. 리드를 열어 재전송할 수 있습니다.">
