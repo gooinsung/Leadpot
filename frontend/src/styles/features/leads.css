@@ -461,7 +461,13 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
 @media (max-width: 900px) {
   .flead-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 10px; }
   .flead-head { display: none; }
-  .fl-check { display: none; } /* 일괄 작업은 데스크톱 전용 — 좁은 화면 행 접힘을 깨지 않는다 */
+  .flead-row { position: relative; padding-left: 42px; }
+  .flead-row .fl-check {
+    position: absolute; left: 0; top: 0;
+    display: flex; justify-content: center; width: 40px; height: 44px;
+  }
+  .flead-row .fl-check input { width: 20px; height: 20px; }
+  .fl-time small { white-space: normal; max-width: 136px; }
   .fl-name { grid-area: 1 / 1; }
   .fl-status { grid-area: 1 / 2; justify-self: end; }
   .fl-phone { grid-area: 2 / 1; }
@@ -586,3 +592,19 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
   color: var(--indigo-strong);
   background: color-mix(in srgb, var(--indigo) 12%, transparent);
 }
+
+.lp-schedule {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 14px;
+  margin: 12px 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.lp-schedule label { display: grid; gap: 5px; min-width: 0; }
+.lp-schedule input { width: 100%; min-width: 0; font-size: 16px; }
+.lp-schedule small { font-size: 13px; color: var(--muted); }

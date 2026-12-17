@@ -166,6 +166,12 @@ public class OutboundWebhookService {
         return jobs.size();
     }
 
+    /** 예약 이후 수신 주소가 바뀐 경우 다른 업체로 보내지 않는다. */
+    public String targetHash(Form form) {
+        if (!active(form)) throw new InvalidSubmissionException("외부 API 전달 연동이 꺼져 있습니다.");
+        return com.leadpot.form.WebhookTokens.hash(str(form.getSettingsConfig().get("outboundWebhookUrl")));
+    }
+
     private boolean active(Form form) {
         Map<String, Object> fs = form.getSettingsConfig();
         return fs != null && Boolean.TRUE.equals(fs.get("outboundWebhookEnabled"))
@@ -314,11 +320,15 @@ public class OutboundWebhookService {
         return "";
     }
 
+    private static Instant submissionTime(Lead lead) {
+        return lead.getOutboundScheduledAt() != null ? lead.getOutboundScheduledAt() : lead.getCreatedAt();
+    }
+
     private String builtinValue(String key, Form form, Lead lead) {
         return switch (key) {
             case "ip" -> nn(lead.getSubmitterIp());
             case "leadId" -> String.valueOf(lead.getId());
-            case "submittedAt" -> lead.getCreatedAt() != null ? lead.getCreatedAt().toString() : "";
+            case "submittedAt" -> submissionTime(lead) != null ? submissionTime(lead).toString() : "";
             case "formName" -> nn(form.getName());
             case "userAgent" -> nn(lead.getUserAgent());
             case "landingUrl" -> lead.getLandingPageId() == null ? "" : users.findById(form.getOwnerId())
@@ -338,7 +348,7 @@ public class OutboundWebhookService {
             default -> "yyyyMMddHHmmss";
         };
         String prefix = DateTimeFormatter.ofPattern(pattern, Locale.ROOT)
-                .withZone(ZoneId.of("Asia/Seoul")).format(lead.getCreatedAt());
+                .withZone(ZoneId.of("Asia/Seoul")).format(submissionTime(lead));
         if ("leadId".equals(suffix)) return prefix + lead.getId();
         String digits = nn(lead.getSubmitterIp()).replaceAll("[^0-9]", "");
         if (digits.isEmpty()) {

@@ -20,6 +20,7 @@ import jakarta.persistence.Table;
  * 리드폼 항목이 가변이라 제출 값은 answers(JSONB)로 저장하고, 방문자 정보도 함께 기록한다.
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "leads")
 public class Lead {
 
@@ -115,7 +116,7 @@ public class Lead {
     @Column(name = "lead_value")
     private Long leadValue;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
     /** 휴지통(soft delete). null 이면 정상, 값이 있으면 삭제된(휴지통) 리드. */
@@ -158,6 +159,30 @@ public class Lead {
 
     @Column(name = "outbound_webhook_review_at")
     private Instant outboundWebhookReviewAt;
+
+    @Column(name = "outbound_scheduled_at")
+    private Instant outboundScheduledAt;
+
+    @Column(name = "outbound_target_hash", length = 64)
+    private String outboundTargetHash;
+
+    @Column(name = "outbound_window_end")
+    private Instant outboundWindowEnd;
+
+    public Instant getOutboundWindowEnd() { return outboundWindowEnd; }
+
+    public Instant getOutboundScheduledAt() { return outboundScheduledAt; }
+    public String getOutboundTargetHash() { return outboundTargetHash; }
+
+    public void scheduleOutbound(Instant at, String targetHash) {
+        scheduleOutbound(at, targetHash, null);
+    }
+
+    public void scheduleOutbound(Instant at, String targetHash, Instant end) {
+        outboundWindowEnd = end;
+        outboundScheduledAt = at;
+        outboundTargetHash = targetHash;
+    }
 
     public Long getId() {
         return id;
@@ -361,6 +386,10 @@ public class Lead {
 
     void setManualSubmittedAt(Instant submittedAt) {
         this.createdAt = submittedAt;
+    }
+
+    void applyScheduledTime() {
+        createdAt = java.util.Objects.requireNonNull(outboundScheduledAt);
     }
 
     public Instant getCreatedAt() {

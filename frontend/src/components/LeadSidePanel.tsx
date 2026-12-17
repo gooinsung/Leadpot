@@ -1,3 +1,4 @@
+import { koreaInput, scheduleIso, scheduleLabel } from "../lib/outboundTime";
 import { useCallback, useEffect, useState } from "react";
 import { Loading } from "./Loading";
 import {
@@ -10,6 +11,7 @@ import {
   listLeadNotes,
   resolveAsRequest,
   retryOutboundWebhook,
+  scheduleOutbound,
   ackOutboundWebhook,
   reviewOutboundWebhook,
   getForm,
@@ -92,6 +94,8 @@ export function LeadSidePanel({
   // 광고주메모(공유) / 마케터메모(전용) 선택 — 기본은 내부용(실수로 새어나가지 않게).
   const [memoShared, setMemoShared] = useState(false);
   const [tagInput, setTagInput] = useState("");
+  const [schedule, setSchedule] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // 통합 상태 축(V29): 고정 4 + 이 폼 광고주의 커스텀. 폼별로 다르므로 리드마다 다시 불러온다.
@@ -141,6 +145,8 @@ export function LeadSidePanel({
   }, [leadId]);
 
   useEffect(() => {
+    setSchedule(null);
+    setScheduleError("");
     setMemo("");
     setTagInput("");
     setEditing(false);
@@ -185,6 +191,27 @@ export function LeadSidePanel({
       if (fresh) onChanged?.(fresh);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "AS 처리에 실패했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeSchedule(cancel: boolean) {
+    if (!lead || busy) return;
+    const at = cancel ? null : scheduleIso(schedule ?? "");
+    if (at !== null && (!at || Date.parse(at) <= Date.now())) {
+      setScheduleError("현재보다 이후 시각을 선택해주세요.");
+      return;
+    }
+    setBusy(true);
+    setScheduleError("");
+    try {
+      const updated = await scheduleOutbound(leadId, at);
+      setLead(updated);
+      setSchedule(null);
+      onChanged?.(updated);
+    } catch (e) {
+      setScheduleError(e instanceof ApiError ? e.message : "예약을 변경하지 못했습니다.");
     } finally {
       setBusy(false);
     }
@@ -433,7 +460,8 @@ export function LeadSidePanel({
    * 미전송 = 연동을 켜기 전에 들어온 리드 → [지금 전송]으로 바로 보낸다(사용자 지시 2026-11-06).
    */
   const webhookStatus = lead?.outboundWebhookStatus;
-  const webhookSection = lead && (lead.outboundWebhookSentAt || outboundEnabled) && (
+  const reserved = lead?.outboundScheduledAt;
+  const webhookSection = lead && (lead.outboundWebhookSentAt || outboundEnabled || reserved) && (
     <div className={split ? "card card-pad" : ""}>
       <div className="ip-section-label" style={split ? { marginTop: 0 } : undefined}>외부 API 전달</div>
       <div className="ip-answer">
@@ -478,11 +506,44 @@ export function LeadSidePanel({
       {!webhookStatus && (
         <p className="dash-sub" style={{ margin: "4px 0 0" }}>외부 API 전달 연동을 켜기 전에 들어온 DB입니다.</p>
       )}
+      {reserved && (
+        <div className="ip-answer">
+          <span className="ip-k">{webhookStatus === "PENDING" ? "예약 전송 중" : "전송 예약"}</span>
+          <span className="ip-v">{scheduleLabel(reserved)} (한국 시간)</span>
+        </div>
+      )}
+      {schedule !== null && (
+        <div className="lp-schedule">
+          <label>전송 일시 (한국 시간)
+            <input aria-label="전송 일시" className="input" type="datetime-local" value={schedule}
+              min={koreaInput(Date.now())} onChange={(e) => setSchedule(e.target.value)} />
+          </label>
+          <small>성공하면 접수 시각이 예약 시각으로 바뀌고 이전 시각은 이력에 남습니다.</small>
+          {webhookStatus === "SUCCESS" && <strong>이미 성공한 건입니다. 수신처에 중복 접수될 수 있습니다.</strong>}
+          <div>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => changeSchedule(false)}>예약 저장</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { setSchedule(null); setScheduleError(""); }}>닫기</button>
+          </div>
+        </div>
+      )}
+      {scheduleError && <p role="alert" className="auth-error">{scheduleError}</p>}
       <div className="ip-actions">
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={retryWebhook}>
-            {webhookStatus ? "재시도" : "지금 전송"}
-          </button>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          {!reserved && (
+            <button className="btn btn-ghost btn-sm" disabled={busy || schedule !== null} onClick={retryWebhook}>
+              {webhookStatus ? "재시도" : "지금 전송"}
+            </button>
+          )}
+          {schedule === null && webhookStatus !== "PENDING" && (
+            <>
+              {outboundEnabled && <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+                onClick={() => { setScheduleError(""); setSchedule(koreaInput(reserved ? Date.parse(reserved) : Date.now() + 600000)); }}>
+                {reserved ? "예약 변경" : "전송 예약"}
+              </button>}
+              {reserved && <button type="button" className="btn btn-ghost btn-sm danger" disabled={busy}
+                onClick={() => changeSchedule(true)}>예약 취소</button>}
+            </>
+          )}
           {webhookStatus === "SUCCESS" && (
             <button
               type="button"
