@@ -30,6 +30,7 @@ import jakarta.persistence.Table;
  * form_type 으로 유형을 확장한다(M7). 본문은 정렬된 블록 배열(blocks).
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate // 다른 설정 저장 시 스케줄러가 갱신한 마감 시각을 덮어쓰지 않는다.
 @Table(name = "forms")
 public class Form {
 
@@ -333,7 +334,26 @@ public class Form {
         return settingsConfig;
     }
 
+    @Column(name = "telegram_summary_at")
+    private Instant telegramSummaryAt;
+
+    public Instant getTelegramSummaryAt() { return telegramSummaryAt; }
+
+    public static int summaryHours(Map<String, Object> settings) {
+        if (settings == null || settings.get("telegramSummaryHours") == null) return 0;
+        Object value = settings.get("telegramSummaryHours");
+        if (value instanceof Integer hours && hours >= 1 && hours <= 24) return hours;
+        throw new com.leadpot.common.error.InvalidSubmissionException("텔레그램 통계 알림 간격은 1~24시간으로 선택해주세요.");
+    }
+
     public void setSettingsConfig(Map<String, Object> settingsConfig) {
+        int hours = summaryHours(settingsConfig);
+        if (hours == 0) {
+            telegramSummaryAt = null;
+        } else if (telegramSummaryAt == null || hours != summaryHours(this.settingsConfig)) {
+            telegramSummaryAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+                    .plusSeconds(hours * 3600L);
+        }
         this.settingsConfig = settingsConfig;
     }
 

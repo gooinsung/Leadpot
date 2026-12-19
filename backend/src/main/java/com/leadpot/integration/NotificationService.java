@@ -252,7 +252,7 @@ public class NotificationService {
                 && notBlank(str(fs.get("sheetsSpreadsheetId")));
     }
 
-    private static boolean telegramReady(IntegrationSettings s) {
+    static boolean telegramReady(IntegrationSettings s) {
         return s != null && s.isTelegramEnabled()
                 && notBlank(s.getTelegramBotToken()) && notBlank(s.getTelegramChatId());
     }

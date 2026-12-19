@@ -361,6 +361,8 @@ export function FormEditPage() {
   const [autoApproveEnabled, setAutoApproveEnabled] = useState(false);
   const [autoApproveDays, setAutoApproveDays] = useState(7);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
+  const [summaryEnabled, setSummaryEnabled] = useState(false);
+  const [summaryHours, setSummaryHours] = useState(2);
   const [sheetsEnabled, setSheetsEnabled] = useState(false);
   // 계정의 문자 발송 권한(V25). 권한이 없으면 이 화면의 문자 설정을 비활성화하고 이유를 안내한다.
   // ⚠️ null = 아직 조회 전. 이때는 잠그지 않는다 — 권한 있는 계정에 "권한 없음"이 깜빡이면 안 된다.
@@ -474,6 +476,9 @@ export function FormEditPage() {
         setAutoApproveEnabled(f.settingsConfig?.autoApproveEnabled === true);
         setAutoApproveDays(Number(f.settingsConfig?.autoApproveDays) || 7);
         setNotifyEnabled(f.settingsConfig?.notifyEnabled !== false);
+        const hours = Number(f.settingsConfig?.telegramSummaryHours);
+        setSummaryEnabled(hours > 0);
+        setSummaryHours(hours || 2);
         setSheetsEnabled(f.settingsConfig?.sheetsEnabled === true);
         setSmsMarketerEnabled(f.settingsConfig?.smsMarketerEnabled === true);
         setSmsAdvertiserEnabled(f.settingsConfig?.smsAdvertiserEnabled === true);
@@ -840,6 +845,7 @@ export function FormEditPage() {
       autoApproveEnabled,
       autoApproveDays,
       notifyEnabled,
+      telegramSummaryHours: summaryEnabled ? summaryHours : undefined,
       sheetsEnabled,
       smsMarketerEnabled,
       smsAdvertiserEnabled,
@@ -1478,10 +1484,37 @@ export function FormEditPage() {
                 )}
               </p>
               <label className="fr-check" style={{ marginTop: 14 }}>
-                <input type="checkbox" checked={notifyEnabled} onChange={(e) => setNotifyEnabled(e.target.checked)} /> 텔레그램 알림 받기
+                <input type="checkbox" checked={notifyEnabled} onChange={(e) => setNotifyEnabled(e.target.checked)} /> 실시간 텔레그램 알림 받기
               </label>
               <p className="dash-sub" style={{ marginTop: 6 }}>
-                이 리드폼에 접수되면 <b>연동</b> 메뉴에 설정한 <b>계정 텔레그램</b>으로 알림을 보냅니다. (계정 텔레그램이 켜져 있어야 발송)
+                새 리드가 접수될 때마다 한 건씩 보냅니다.
+              </p>
+              <label className="fr-check" style={{ marginTop: 14 }}>
+                <input type="checkbox" checked={summaryEnabled} onChange={(e) => setSummaryEnabled(e.target.checked)} />
+                텔레그램 통계 알림 받기
+              </label>
+              {summaryEnabled && (
+                <div style={{ marginTop: 10 }}>
+                  <label className="dedup-days">
+                    <span className="dedup-days-label">알림 간격</span>
+                    <select className="input" style={{ width: "auto" }} aria-label="통계 알림 간격"
+                      value={summaryHours} onChange={(e) => setSummaryHours(Number(e.target.value))}>
+                      {Array.from({ length: 24 }, (_, i) => (
+                        <option key={i + 1} value={i + 1}>{i + 1}시간마다</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="dash-sub" style={{ marginTop: 6 }}>
+                    처음 켜거나 간격을 바꿔 저장한 시점부터 {summaryHours}시간마다 이 폼의 접수 건수를 보냅니다.
+                    휴지통은 제외하며, 접수가 없어도 0건으로 알려드립니다.
+                  </p>
+                  <p className="dash-sub" style={{ marginTop: 6 }}>
+                    예시 · 지난 {summaryHours}시간 동안 리드 5건이 등록됐어요.
+                  </p>
+                </div>
+              )}
+              <p className="dash-sub" style={{ marginTop: 8 }}>
+                두 알림은 각각 설정할 수 있습니다. <b>연동</b> 메뉴에서 <b>계정 텔레그램</b>을 켜야 발송됩니다.
               </p>
             </div>
 
