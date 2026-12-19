@@ -10,6 +10,8 @@ import {
   HtmlBlock,
   LandingCtaButton,
   floatingWrap,
+  landingFormProps,
+  resolveConceptBg,
   resolveStyle,
   sanitizeHtml,
   useRevealAnimations,
@@ -193,6 +195,11 @@ export function LandingEditPage() {
   }
 
   async function onSave() {
+    const invalid = blocks.findIndex((b) => b.type === "FORM" && b.formBgColor && !resolveConceptBg({ bgColor: b.formBgColor }));
+    if (invalid !== -1) {
+      toast.error(`${invalid + 1}번째 블록의 리드폼 배경색을 #RRGGBB 형식으로 입력해주세요.`);
+      return;
+    }
     setError("");
     setSaving(true);
     try {
@@ -374,6 +381,16 @@ export function LandingEditPage() {
                           )}
                         </div>
                       </div>
+                      <ConceptColorField
+                        label="리드폼 배경색"
+                        value={b.formBgColor ?? ""}
+                        onChange={(color) => patch(i, { formBgColor: color || undefined })}
+                      />
+                      <p className="dash-sub" style={{ marginTop: 6 }}>
+                        {b.trigger === "overlay" || b.trigger === "fullscreen"
+                          ? "버튼을 눌러 열리는 리드폼에만 적용됩니다."
+                          : "이 리드폼 카드에만 적용됩니다."} 화이트(기본)를 선택하면 초기화됩니다.
+                      </p>
                       <TriggerFields block={b} onPatch={(p) => patch(i, p)} fullscreenLabel="버튼 → 풀스크린 스텝 진행" />
                     </>
                   )}
@@ -489,7 +506,7 @@ export function LandingEditPage() {
                         </div>
                       );
                     }
-                    return <div key={i} className="landing-form-card" style={ms}>{detail ? <FormRenderer form={detail} /> : <Loading label="리드폼 미리보기 불러오는 중…" />}</div>;
+                    return <div key={i} className="landing-form-card" {...landingFormProps(b, ms)}>{detail ? <FormRenderer form={detail} /> : <Loading label="리드폼 미리보기 불러오는 중…" />}</div>;
                   }
                   if (b.type === "EMBED") {
                     const html = (b.html as string) || "";

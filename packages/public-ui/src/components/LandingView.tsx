@@ -6,7 +6,7 @@ import { useRevealAnimations, withAnim } from "./AnimWrap";
 import { ANIM_BOOT_SCRIPT, usesAnimations } from "../lib/blockAnim";
 import { LandingCtaButton } from "./LandingCtaButton";
 import { PublicFormView } from "./PublicFormView";
-import { resolveConceptBg, resolveStyle } from "./formRenderers/formStyle";
+import { landingFormProps, resolveConceptBg, resolveStyle } from "./formRenderers/formStyle";
 import { hydrateLiveMarkers } from "../lib/liveMarkers";
 import { sanitizeHtml } from "../lib/sanitizeHtml";
 import { allowIframeScroll } from "../lib/embed";
@@ -49,13 +49,12 @@ export function floatingWrap(b: LandingBlock, key: number, cta: ReactNode): Reac
  * 마운트 후 `getLandingLive` 를 호출해 채운다.
  */
 export function LandingView({ landing, initialLive = null }: { landing: PublicLanding; initialLive?: LandingLive | null }) {
-  const [overlayForm, setOverlayForm] = useState<FormDetail | null>(null);
-  const [fullscreenForm, setFullscreenForm] = useState<FormDetail | null>(null);
+  const [openForm, setOpenForm] = useState<{ form: FormDetail; block: LandingBlock } | null>(null);
   // 외부 폼(EMBED 블록) 임베드 코드 — 리드폼과 같은 오버레이/풀스크린 틀에 띄운다(사용자 지시 2026-10-20).
   const [overlayEmbed, setOverlayEmbed] = useState<string | null>(null);
   const [fullscreenEmbed, setFullscreenEmbed] = useState<string | null>(null);
   // 오버레이·풀스크린이 열려 있으면 뒤 페이지 스크롤을 잠근다 — 안 잠그면 창 안이 아니라 메인 페이지가 스크롤된다.
-  const modalOpen = fullscreenForm != null || fullscreenEmbed != null || overlayForm != null || overlayEmbed != null;
+  const modalOpen = openForm != null || fullscreenEmbed != null || overlayEmbed != null;
   const [live, setLive] = useState<LandingLive | null>(initialLive);
 
   /**
@@ -214,21 +213,20 @@ export function LandingView({ landing, initialLive = null }: { landing: PublicLa
       const form = formOf(b);
       if (!form) return null;
       if (b.trigger === "overlay" || b.trigger === "fullscreen") {
-        const open = b.trigger === "fullscreen" ? setFullscreenForm : setOverlayForm;
         // 오버레이/풀스크린 CTA 버튼 색은 연결된 리드폼의 버튼 색(styleConfig.buttonColor)을 따라간다 —
         // 고정된 초록색 대신 리드폼 편집기에서 지정한 색과 일치해야 한다(블록에서 따로 지정하면 그 색).
         const btnStyle = resolveStyle(form);
         return floatingWrap(b, i,
           <LandingCtaButton key={i} block={b} baseColor={btnStyle.buttonColor} baseTextColor={btnStyle.buttonText} style={b.floating ? undefined : ms}
             onClick={() => {
-              open(form);
+              setOpenForm({ form, block: b });
               // I5: CTA(폼 열기) 클릭 기록 → 전환 퍼널 중간 단계 + 요소 클릭 통계
               recordEvent({ landingPageId: landing.id, formId: form.id, eventType: "form_open", target: (b.buttonLabel as string) || "신청하기" });
             }} />,
         );
       }
       return (
-        <div key={i} className="landing-form-card" style={ms}>
+        <div key={i} className="landing-form-card" {...landingFormProps(b, ms)}>
           <PublicFormView form={form} landingPageId={landing.id} trackingConfig={form.trackingConfig} />
         </div>
       );
@@ -268,20 +266,20 @@ export function LandingView({ landing, initialLive = null }: { landing: PublicLa
         {landing.content.map((b, i) => withAnim(b, i, renderBlock(b, i)))}
       </div>
 
-      {overlayForm && (
-        <div className="landing-overlay" onClick={() => setOverlayForm(null)}>
-          <div className="landing-overlay-card" onClick={(e) => e.stopPropagation()}>
-            <button className="landing-overlay-close" type="button" onClick={() => setOverlayForm(null)} aria-label="닫기">×</button>
-            <PublicFormView form={overlayForm} landingPageId={landing.id} trackingConfig={overlayForm.trackingConfig} onSubmitted={() => { /* 완료 화면은 리드폼 내부에서 표시 */ }} />
+      {openForm?.block.trigger === "overlay" && (
+        <div className="landing-overlay" onClick={() => setOpenForm(null)}>
+          <div className="landing-overlay-card" {...landingFormProps(openForm.block)} onClick={(e) => e.stopPropagation()}>
+            <button className="landing-overlay-close" type="button" onClick={() => setOpenForm(null)} aria-label="닫기">×</button>
+            <PublicFormView form={openForm.form} landingPageId={landing.id} trackingConfig={openForm.form.trackingConfig} onSubmitted={() => { /* 완료 화면은 리드폼 내부에서 표시 */ }} />
           </div>
         </div>
       )}
 
-      {fullscreenForm && (
-        <div className="landing-fullscreen">
-          <button className="landing-fullscreen-close" type="button" onClick={() => setFullscreenForm(null)} aria-label="닫기">×</button>
+      {openForm?.block.trigger === "fullscreen" && (
+        <div className="landing-fullscreen" {...landingFormProps(openForm.block)}>
+          <button className="landing-fullscreen-close" type="button" onClick={() => setOpenForm(null)} aria-label="닫기">×</button>
           <div className="landing-fullscreen-inner">
-            <PublicFormView form={fullscreenForm} landingPageId={landing.id} trackingConfig={fullscreenForm.trackingConfig} onSubmitted={() => { /* 완료 화면은 리드폼 내부에서 표시 */ }} />
+            <PublicFormView form={openForm.form} landingPageId={landing.id} trackingConfig={openForm.form.trackingConfig} onSubmitted={() => { /* 완료 화면은 리드폼 내부에서 표시 */ }} />
           </div>
         </div>
       )}
