@@ -92,3 +92,4 @@ export { findCalculator, CALCULATORS } from "./lib/calculators/registry";
 export type { CalcView, CalculatorDef } from "./lib/calculators/types";
 
 export { useChoiceNotice } from "./components/ChoiceNotice";
+export { landingBlockStyle } from "./lib/landingBlockStyle";
