@@ -10,7 +10,7 @@ import {
   HtmlBlock,
   LandingCtaButton,
   floatingWrap,
-  landingFormProps,
+  LandingFormCard,
   resolveConceptBg,
   resolveStyle,
   sanitizeHtml,
@@ -195,7 +195,8 @@ export function LandingEditPage() {
   }
 
   async function onSave() {
-    const invalid = blocks.findIndex((b) => b.type === "FORM" && b.formBgColor && !resolveConceptBg({ bgColor: b.formBgColor }));
+    const invalid = blocks.findIndex((b) => b.type === "FORM" &&
+      [b.formBgColor, b.formOuterBgColor].some((bgColor) => bgColor && !resolveConceptBg({ bgColor })));
     if (invalid !== -1) {
       toast.error(`${invalid + 1}번째 블록의 리드폼 배경색을 #RRGGBB 형식으로 입력해주세요.`);
       return;
@@ -381,8 +382,21 @@ export function LandingEditPage() {
                           )}
                         </div>
                       </div>
+                      {b.trigger !== "overlay" && b.trigger !== "fullscreen" && (
+                        <>
+                          <ConceptColorField
+                            label="리드폼 바깥 배경색"
+                            defaultLabel="페이지 기본색"
+                            value={b.formOuterBgColor ?? ""}
+                            onChange={(color) => patch(i, { formOuterBgColor: color || undefined })}
+                          />
+                          <p className="dash-sub" style={{ marginTop: 6 }}>
+                            카드 위아래와 좌우 여백에 적용됩니다. 비워 두면 랜딩페이지 배경색을 따릅니다.
+                          </p>
+                        </>
+                      )}
                       <ConceptColorField
-                        label="리드폼 배경색"
+                        label="리드폼 안쪽 배경색"
                         value={b.formBgColor ?? ""}
                         onChange={(color) => patch(i, { formBgColor: color || undefined })}
                       />
@@ -506,7 +520,7 @@ export function LandingEditPage() {
                         </div>
                       );
                     }
-                    return <div key={i} className="landing-form-card" {...landingFormProps(b, ms)}>{detail ? <FormRenderer form={detail} /> : <Loading label="리드폼 미리보기 불러오는 중…" />}</div>;
+                    return <LandingFormCard key={i} block={b} style={ms}>{detail ? <FormRenderer form={detail} /> : <Loading label="리드폼 미리보기 불러오는 중…" />}</LandingFormCard>;
                   }
                   if (b.type === "EMBED") {
                     const html = (b.html as string) || "";
