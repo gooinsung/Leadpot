@@ -251,6 +251,8 @@ export interface LandingBlock {
   type: LandingBlockType;
   /** 이 랜딩의 FORM 블록에만 적용하는 배경색. */
   formBgColor?: string;
+  /** 인라인 리드폼 카드 바깥의 상하좌우 여백에 적용하는 배경색. */
+  formOuterBgColor?: string;
   hidden?: boolean;
   /** 편집 화면에서만 쓰는 블록 이름(예: "헤더 이미지", "선착순 HTML"). 공개 페이지에는 노출하지 않는다. */
   name?: string;

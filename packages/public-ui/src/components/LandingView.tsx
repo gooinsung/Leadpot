@@ -226,9 +226,9 @@ export function LandingView({ landing, initialLive = null }: { landing: PublicLa
         );
       }
       return (
-        <div key={i} className="landing-form-card" {...landingFormProps(b, ms)}>
+        <LandingFormCard key={i} block={b} style={ms}>
           <PublicFormView form={form} landingPageId={landing.id} trackingConfig={form.trackingConfig} />
-        </div>
+        </LandingFormCard>
       );
     }
     if (b.type === "EMBED") {
@@ -349,6 +349,22 @@ function RecentToast({ recent }: { recent: { name: string; at: string }[] }) {
       }}
     >
       🎉 <b>{r.name}</b>님이 방금 신청했어요
+    </div>
+  );
+}
+
+/** flow-root 안에 카드의 기존 상하 마진을 포함해 네 방향 여백을 모두 칠한다. */
+export function LandingFormCard({ block, style, children }: {
+  block: LandingBlock;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const card = <div className="landing-form-card" {...landingFormProps(block, style)}>{children}</div>;
+  const backgroundColor = resolveConceptBg({ bgColor: block.formOuterBgColor });
+  if (!backgroundColor) return card;
+  return (
+    <div className="landing-form-section" style={{ display: "flow-root", backgroundColor }}>
+      {card}
     </div>
   );
 }

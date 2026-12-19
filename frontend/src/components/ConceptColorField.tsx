@@ -9,7 +9,7 @@ const CONCEPT_PRESETS: { label: string; value: string }[] = [
   { label: "블루", value: "#1b2a63" },
 ];
 
-export function ConceptColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function ConceptColorField({ label, value, onChange, defaultLabel }: { defaultLabel?: string; label: string; value: string; onChange: (v: string) => void }) {
   return (
     <div className="color-field">
       <label className="mini-label">{label}</label>
@@ -22,8 +22,8 @@ export function ConceptColorField({ label, value, onChange }: { label: string; v
               className={`swatch-btn ${value === p.value ? "on" : ""}`}
               style={p.value ? { background: p.value } : { background: "#fff", border: "1px dashed var(--border)" }}
               onClick={() => onChange(p.value)}
-              title={p.label}
-              aria-label={p.label}
+              title={!p.value && defaultLabel ? defaultLabel : p.label}
+              aria-label={!p.value && defaultLabel ? defaultLabel : p.label}
             />
           ))}
         </div>
@@ -32,7 +32,7 @@ export function ConceptColorField({ label, value, onChange }: { label: string; v
           className="input hex-input"
           aria-label={`${label} 색상 코드`}
           value={value}
-          placeholder="#ffffff (기본)"
+          placeholder={defaultLabel ?? "#ffffff (기본)"}
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
         />
