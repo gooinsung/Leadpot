@@ -11,22 +11,8 @@ import { hydrateLiveMarkers } from "../lib/liveMarkers";
 import { sanitizeHtml } from "../lib/sanitizeHtml";
 import { allowIframeScroll } from "../lib/embed";
 import { initPixels, mergeFormPixels, googleOnlyPixels } from "../lib/pixels";
+import { landingBlockStyle } from "../lib/landingBlockStyle";
 import { parseUtm } from "../lib/utm";
-
-/**
- * 블록 여백(위/아래/좌우, px) → 인라인 스타일.
- *
- * <p>`full`(전체 폭)이 켜진 블록은 좌우 여백을 0으로 눌러 화면 끝까지 채운다.
- * HTML·텍스트 블록은 CSS 에서 좌우 20px 패딩을 갖는데(가독성 기본값), 직접 만든
- * 풀폭 디자인에는 그게 흰 띠로 보인다. **인라인으로만 덮으므로 이 값을 안 켠 블록은
- * 지금과 완전히 동일하다**(기존 랜딩 영향 없음).
- */
-function blockStyle(b: LandingBlock): CSSProperties {
-  const px = (v: unknown) => (v == null || v === "" ? undefined : `${Number(v)}px`);
-  const base: CSSProperties = { marginTop: px(b.mt), marginBottom: px(b.mb) };
-  if (b.full) return { ...base, marginLeft: 0, marginRight: 0, paddingLeft: 0, paddingRight: 0, width: "100%" };
-  return { ...base, marginLeft: px(b.mx), marginRight: px(b.mx) };
-}
 
 /**
  * '화면 아래에 고정'(block.floating)을 켠 CTA 버튼은 스크롤해도 화면 하단에 붙어 있는 플로팅 버튼으로 감싼다
@@ -195,7 +181,7 @@ export function LandingView({ landing, initialLive = null }: { landing: PublicLa
 
   /** 블록 하나 렌더 — 등장 애니메이션 래퍼(withAnim)는 바깥에서 감싼다. */
   function renderBlock(b: LandingBlock, i: number): ReactNode {
-    const ms = blockStyle(b);
+    const ms = landingBlockStyle(b);
 
     if (b.type === "IMAGE") {
       const url = b.url as string;

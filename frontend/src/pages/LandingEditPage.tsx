@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loading } from "../components/Loading";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { FolderSelect } from "../components/FolderTree";
@@ -10,6 +10,7 @@ import {
   HtmlBlock,
   LandingCtaButton,
   floatingWrap,
+  landingBlockStyle,
   LandingFormCard,
   resolveConceptBg,
   resolveStyle,
@@ -58,17 +59,6 @@ function newBlock(type: LandingBlockType, forms: FormSummary[]): LandingBlock {
 function appendHtml(existing: string, inserted: string): string {
   const base = existing ?? "";
   return base.trim() ? `${base}\n${inserted}` : inserted;
-}
-
-/**
- * 블록 여백(위/아래/좌우, px) → 인라인 스타일. 미리보기·공개 랜딩 공용 개념.
- * `full`(전체 폭)이면 좌우 여백·패딩을 0 으로 — LandingView.blockStyle 과 반드시 같게 유지할 것.
- */
-function blockStyle(b: LandingBlock): CSSProperties {
-  const px = (v: unknown) => (v == null || v === "" ? undefined : `${Number(v)}px`);
-  const base: CSSProperties = { marginTop: px(b.mt), marginBottom: px(b.mb) };
-  if (b.full) return { ...base, marginLeft: 0, marginRight: 0, paddingLeft: 0, paddingRight: 0, width: "100%" };
-  return { ...base, marginLeft: px(b.mx), marginRight: px(b.mx) };
 }
 
 export function LandingEditPage() {
@@ -440,6 +430,13 @@ export function LandingEditPage() {
                       <span>좌우 여백 없이 화면 전체 폭 사용</span>
                     </label>
                   )}
+                  {b.type === "HTML" && (
+                    <label className="block-full-toggle">
+                      <input type="checkbox" checked={b.removeVerticalPadding === true}
+                        onChange={(e) => patch(i, { removeVerticalPadding: e.target.checked || undefined })} />
+                      <span>상하 기본 여백 제거 (위·아래 각 4px)</span>
+                    </label>
+                  )}
                   {/* 등장 애니메이션 — 화면 하단 고정 버튼은 제외(lib/blockAnim.ts, 2026-11-25) */}
                   {!b.floating && (
                     <div className="block-margins">
@@ -490,7 +487,7 @@ export function LandingEditPage() {
                   <p className="dash-sub" style={{ padding: 24, textAlign: "center" }}>모든 요소가 숨겨져 있습니다.</p>
                 )}
                 {blocks.map((b, i) => b.hidden ? null : withAnim(b, i, ((): ReactNode => {
-                  const ms = blockStyle(b);
+                  const ms = landingBlockStyle(b);
                   if (b.type === "IMAGE")
                     return (b.url as string)
                       ? <img key={i} className="landing-img" src={b.url as string} alt="" style={ms} />
