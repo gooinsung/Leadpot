@@ -434,7 +434,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--pub-surface, #fff);
+  background: var(--lp-form-bg, var(--pub-surface, #fff));
   margin: 0 -20px;
   padding: 44px 20px 0;
 }
@@ -442,7 +442,7 @@
   /* margin-top:auto — 내용이 짧아도 nav 를 화면(스크롤 영역) 맨 아래로 밀어낸다 */
   margin: auto -20px 0;
   padding: 14px 20px calc(14px + env(safe-area-inset-bottom));
-  background: var(--pub-surface, #fff);
+  background: var(--lp-form-bg, var(--pub-surface, #fff));
   border-top: 1px solid var(--pub-border, var(--border));
 }
 
@@ -507,4 +507,11 @@
   min-width: 0;
   font-family: var(--mono);
   font-size: 12px;
+}
+
+/* 어두운 폼 배경 바로 위의 안내문·닫기 버튼만 밝게 한다. 입력칸과 선택 카드는 원래 색을 유지한다. */
+[data-form-dark="true"] :is(.fr-check, .fr-view-link, .fr-placeholder, .fr-text, .sfr-head,
+  .landing-overlay-close, .landing-fullscreen-close, .field-desc, .dash-sub) {
+  --text: #fff;
+  --muted: #e4e7ef;
 }

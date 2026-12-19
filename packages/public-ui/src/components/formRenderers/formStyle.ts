@@ -1,4 +1,5 @@
-import type { FormInput } from "../../api/client";
+import type { CSSProperties } from "react";
+import type { FormInput, LandingBlock } from "../../api/client";
 
 /**
  * '제출 버튼 문구'의 손대지 않은 씨앗값(FormEditPage 의 useState 기본값과 동일해야 한다).
@@ -71,4 +72,16 @@ export function descEmphasisLevel(v: unknown): DescEmphasis {
 export function descEmphasisClass(v: unknown): string {
   const level = descEmphasisLevel(v);
   return level === "none" ? "" : ` emphasis-${level}`;
+}
+
+/** 폼 자체의 설정과 분리한 랜딩 블록별 배경. 편집기 미리보기와 공개 화면이 공유한다. */
+export function landingFormProps(block: LandingBlock, style?: CSSProperties) {
+  const color = typeof block.formBgColor === "string" && block.type === "FORM"
+    ? resolveConceptBg({ bgColor: block.formBgColor }) : undefined;
+  if (!color) return { style };
+  const ink = textOn(color);
+  return {
+    "data-form-dark": ink === "#ffffff" ? "true" : undefined,
+    style: { ...style, backgroundColor: color, "--lp-form-bg": color, color: ink } as CSSProperties,
+  };
 }

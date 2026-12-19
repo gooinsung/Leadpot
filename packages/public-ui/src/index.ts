@@ -43,6 +43,7 @@ export {
   DEFAULT_SUBMIT_LABEL,
   descEmphasisClass,
   descEmphasisLevel,
+  landingFormProps,
   resolveConceptBg,
   resolveStyle,
   resolveSubmitLabel,

@@ -27,9 +27,10 @@ export function ConceptColorField({ label, value, onChange }: { label: string; v
             />
           ))}
         </div>
-        <input type="color" className="color-input" value={value || "#ffffff"} onChange={(e) => onChange(e.target.value)} />
+        <input type="color" aria-label={`${label} 선택`} className="color-input" value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} />
         <input
           className="input hex-input"
+          aria-label={`${label} 색상 코드`}
           value={value}
           placeholder="#ffffff (기본)"
           onChange={(e) => onChange(e.target.value)}
