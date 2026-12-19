@@ -173,6 +173,8 @@ public class FormService {
         // 문자 권한 정리도 저장 경로(applySettings)와 똑같이 거친다.
         Map<String, Object> settings = AutoApproveSettings.stamp(
                 null, JsonCopies.map(src.getSettingsConfig()), Instant.now());
+        // 빈 복사본에서 요청하지 않은 정기 알림이 시작되지 않게 한다.
+        if (settings != null) settings.remove("telegramSummaryHours");
         copy.setSettingsConfig(sanitizeSmsSettings(ownerId, settings));
         copy.setTrackingConfig(JsonCopies.map(src.getTrackingConfig()));
         copy.setFolderId(src.getFolderId());

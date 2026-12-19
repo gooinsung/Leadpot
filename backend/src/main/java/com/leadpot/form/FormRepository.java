@@ -1,11 +1,25 @@
 package com.leadpot.form;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface FormRepository extends JpaRepository<Form, Long> {
+
+    @Query("select f from Form f where f.telegramSummaryAt <= :now order by f.telegramSummaryAt, f.id")
+    List<Form> dueSummaries(Instant now, Pageable page);
+
+    /** 마감 시각이 그대로인 경우만 선점한다. 주기 실행은 폼 편집 일시를 바꾸지 않는다. */
+    @Transactional
+    @Modifying
+    @Query("update Form f set f.telegramSummaryAt = :next where f.id = :id and f.telegramSummaryAt = :expected")
+    int advanceSummary(Long id, Instant expected, Instant next);
 
     List<Form> findByOwnerIdOrderByUpdatedAtDesc(Long ownerId);
 

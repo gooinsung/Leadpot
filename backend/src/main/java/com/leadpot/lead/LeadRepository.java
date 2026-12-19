@@ -19,6 +19,9 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
 
     long countByFormId(Long formId);
 
+    long countByFormIdAndDeletedAtIsNullAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            Long formId, java.time.Instant from, java.time.Instant to);
+
     // 동적 요소(M8): 랜딩 연결폼들의 활성 리드 수 / 최근 리드 (실시간 신청수·최근 신청자·남은 자리)
     long countByFormIdInAndDeletedAtIsNull(java.util.Collection<Long> formIds);
 
