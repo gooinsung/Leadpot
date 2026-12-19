@@ -64,7 +64,7 @@ public class LandingService {
             return new LandingLiveResponse(0, List.of());
         }
         java.util.LinkedHashSet<Long> formIds = new java.util.LinkedHashSet<>();
-        for (Map<String, Object> block : landing.getContent()) {
+        for (Map<String, Object> block : visibleBlocks(landing)) {
             if ("FORM".equals(String.valueOf(block.get("type")))) {
                 Long fid = toLong(block.get("formId"));
                 if (fid != null) {
@@ -225,10 +225,18 @@ public class LandingService {
         return landingRepository.findBySlugAndOwnerId(identifier, ownerId);
     }
 
+    /** 편집용 원본을 유지하면서 공개 응답, 미리보기, 실시간 집계에서 숨긴 블록을 제외한다. */
+    private static List<Map<String, Object>> visibleBlocks(LandingPage landing) {
+        return landing.getContent().stream()
+                .filter(block -> !Boolean.TRUE.equals(block.get("hidden")))
+                .toList();
+    }
+
     /** FORM 블록이 참조하는 리드폼 정의를 함께 묶어 공개 응답 생성. */
     private PublicLandingResponse buildPublic(LandingPage landing) {
+        var content = visibleBlocks(landing);
         Map<Long, FormResponse> forms = new LinkedHashMap<>();
-        for (Map<String, Object> block : landing.getContent()) {
+        for (Map<String, Object> block : content) {
             if ("FORM".equals(String.valueOf(block.get("type")))) {
                 Long formId = toLong(block.get("formId"));
                 if (formId != null && !forms.containsKey(formId)) {
@@ -237,7 +245,7 @@ public class LandingService {
                 }
             }
         }
-        return new PublicLandingResponse(landing.getId(), landing.getTitle(), landing.getContent(), forms,
+        return new PublicLandingResponse(landing.getId(), landing.getTitle(), content, forms,
                 landing.getTracking(), landing.isGoogleAdsSafe(), landing.getBgColor());
     }
 

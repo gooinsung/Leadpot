@@ -105,7 +105,8 @@ export function LandingEditPage() {
   const [device, setDevice] = useState<"mobile" | "pc">("mobile");
   // 미리보기 등장 애니메이션 — 공개 랜딩과 같은 훅. 미리보기 컨테이너는 iframe 포털에 나중에 붙으므로 콜백 ref + state.
   const [previewEl, setPreviewEl] = useState<HTMLDivElement | null>(null);
-  useRevealAnimations(previewEl, usesAnimations(blocks));
+  const visibleBlocks = blocks.filter((b) => !b.hidden);
+  useRevealAnimations(previewEl, usesAnimations(visibleBlocks));
   // 미리보기 높이는 화면에 맞춘다 — 기기 iframe 이 이 높이를 채우고 스크롤도 그 안에서만 일어난다.
   const [previewH, setPreviewH] = useState(() => previewHeight());
   const [loading, setLoading] = useState(!isNew);
@@ -155,7 +156,7 @@ export function LandingEditPage() {
   // FORM 블록이 참조하는 리드폼 상세를 불러와 미리보기에 실제 리드폼을 렌더
   useEffect(() => {
     const ids = Array.from(new Set(
-      blocks.filter((b) => b.type === "FORM" && b.formId != null).map((b) => Number(b.formId)),
+      blocks.filter((b) => !b.hidden && b.type === "FORM" && b.formId != null).map((b) => Number(b.formId)),
     ));
     ids.forEach((fid) => {
       if (formDetails[fid]) return;
@@ -321,6 +322,12 @@ export function LandingEditPage() {
                       <button className="btn btn-ghost btn-sm danger" onClick={() => remove(i)}>삭제</button>
                     </div>
                   </div>
+                  <label className="block-full-toggle" style={{ marginBottom: 12 }}>
+                    <input type="checkbox" checked={!!b.hidden}
+                      onChange={(e) => patch(i, { hidden: e.target.checked || undefined })} />
+                    <span>요소 숨기기</span>
+                    {b.hidden && <span className="pill">숨김</span>}
+                  </label>
                   {b.type === "IMAGE" && (
                     <ImageUploadField url={(b.url as string) ?? ""} alt={(b.alt as string) ?? ""} onChange={(p) => patch(i, p)} />
                   )}
@@ -448,7 +455,10 @@ export function LandingEditPage() {
               <DevicePreviewFrame width={device === "mobile" ? 375 : 1280} fitHeight={previewH}>
               <div ref={setPreviewEl} className="lp-preview-device in-frame" style={bgColor ? { background: bgColor } : undefined}>
                 {blocks.length === 0 && <p className="dash-sub" style={{ padding: 24, textAlign: "center" }}>블록을 추가하면 미리보기가 표시됩니다.</p>}
-                {blocks.map((b, i) => withAnim(b, i, ((): ReactNode => {
+                {blocks.length > 0 && visibleBlocks.length === 0 && (
+                  <p className="dash-sub" style={{ padding: 24, textAlign: "center" }}>모든 요소가 숨겨져 있습니다.</p>
+                )}
+                {blocks.map((b, i) => b.hidden ? null : withAnim(b, i, ((): ReactNode => {
                   const ms = blockStyle(b);
                   if (b.type === "IMAGE")
                     return (b.url as string)
