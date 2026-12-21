@@ -1,3 +1,5 @@
+import { OutboundFilter, OutboundLabel } from "../components/OutboundLeadInfo";
+import { deliveryBlockReason, HELD_FILTER, outboundEnabledForMode, routingTargets } from "../lib/outboundRouting";
 import { koreaInput, scheduleIso, scheduleLabel } from "../lib/outboundTime";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Loading } from "../components/Loading";
@@ -61,6 +63,7 @@ export function LeadsListPage() {
   const [embedCopied, setEmbedCopied] = useState(false);
   const [dupOnly, setDupOnly] = useState(false); // 중복만 보기
   const [advUnseenOnly, setAdvUnseenOnly] = useState(false); // 광고주 미확인만 보기
+  const [targetFilter, setTargetFilter] = useState("");
   const [tagFilter, setTagFilter] = useState(""); // "" = 전체 태그
   // 유입 파라미터(출처) 필터 — "이름 선택 → 값 드롭다운" (faceted). '태그'와 별개 축.
   const [utmKeyFilter, setUtmKeyFilter] = useState("");
@@ -132,6 +135,7 @@ export function LeadsListPage() {
   }
 
   useEffect(() => {
+    setTargetFilter("");
     getForm(formId).then(setForm).catch(() => {});
     // 상태 선택지(고정 4 + 이 폼 광고주의 커스텀). 실패해도 화면은 고정 라벨로 동작한다.
     getLeadStatusOptions(formId).then(setStatusOptions).catch(() => setStatusOptions([]));
@@ -206,6 +210,17 @@ export function LeadsListPage() {
     return ids;
   }, [leads, uniqueFieldLabels]);
 
+  const routing = form?.settingsConfig?.outboundMode === "ROUND_ROBIN";
+  const outboundEnabled = outboundEnabledForMode(form?.settingsConfig);
+  const outboundTargets = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const l of leads) {
+      if (l.outboundTargetId && l.outboundTargetName) names.set(l.outboundTargetId, l.outboundTargetName);
+    }
+    for (const t of routingTargets(form?.settingsConfig)) names.set(t.id, t.name);
+    return Array.from(names, ([id, name]) => ({ id, name }));
+  }, [form, leads]);
+
   // 현재 목록에 존재하는 태그 모음(필터 드롭다운용)
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -222,6 +237,7 @@ export function LeadsListPage() {
     return leads.filter(
       (l) =>
         (!statusFilter || l.statusKey === statusFilter) &&
+        (!targetFilter || (targetFilter === HELD_FILTER ? l.outboundWebhookStatus === "HELD" : l.outboundTargetId === targetFilter)) &&
         (!dupOnly || dupIds.has(l.id)) &&
         (!advUnseenOnly || !l.advertiserSeenAt) &&
         (!tagFilter || (l.tags ?? []).includes(tagFilter)) &&
@@ -237,7 +253,7 @@ export function LeadsListPage() {
           // 검색이 유입 파라미터 값도 본다 — "danggun" 검색이 당근 유입을 찾게(백엔드 matchesQuery 와 동일)
           Object.values(l.utm ?? {}).some((v) => String(v ?? "").toLowerCase().includes(needle))),
     );
-  }, [leads, q, statusFilter, dupOnly, advUnseenOnly, dupIds, tagFilter, utmKeyFilter, utmValueFilter, dateFrom, dateTo]);
+  }, [leads, q, statusFilter, targetFilter, dupOnly, advUnseenOnly, dupIds, tagFilter, utmKeyFilter, utmValueFilter, dateFrom, dateTo]);
 
   const paging = usePaging(filtered, 25); // 컴팩트 행이라 한 화면에 더 많이(U3)
 
@@ -259,6 +275,11 @@ export function LeadsListPage() {
     }
     const ids = [...sel.selected];
     const selected = leads.filter(l => sel.selected.has(l.id));
+    const blocked = selected.find(l => deliveryBlockReason(l, routing));
+    if (blocked) {
+      toast.error(`#${blocked.id} · ${deliveryBlockReason(blocked, routing)} 해당 건을 선택 해제해주세요.`);
+      return;
+    }
     const successCount = selected.filter(l => l.outboundWebhookStatus === "SUCCESS").length;
     const existing = selected.filter(l => l.outboundScheduledAt).length;
     void runBulkAction("랜덤 전송 예약", async () => {
@@ -563,6 +584,9 @@ export function LeadsListPage() {
             <span className="dash-sub" style={{ fontSize: 12 }}>~</span>
             <input className="input" type="date" style={{ width: 150, maxWidth: "100%" }} value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} aria-label="접수 종료일" />
           </div>
+          {(targetFilter || outboundTargets.length > 0 || leads.some(l => l.outboundWebhookStatus === "HELD")) && (
+            <OutboundFilter targets={outboundTargets} value={targetFilter} onChange={setTargetFilter} />
+          )}
           {allTags.length > 0 && (
             <select className="input" style={{ width: 140 }} value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
               <option value="">태그 전체</option>
@@ -620,8 +644,8 @@ export function LeadsListPage() {
               광고주 미확인만
             </button>
           )}
-          {(q || statusFilter || dupOnly || advUnseenOnly || tagFilter || utmKeyFilter || dateFrom || dateTo) && (
-            <button className="btn btn-ghost btn-sm" onClick={() => { setQ(""); setStatusFilter(""); setDupOnly(false); setAdvUnseenOnly(false); setTagFilter(""); setUtmKeyFilter(""); setUtmValueFilter(""); setDateFrom(""); setDateTo(""); }}>필터 초기화</button>
+          {(q || statusFilter || targetFilter || dupOnly || advUnseenOnly || tagFilter || utmKeyFilter || dateFrom || dateTo) && (
+            <button className="btn btn-ghost btn-sm" onClick={() => { setQ(""); setStatusFilter(""); setTargetFilter(""); setDupOnly(false); setAdvUnseenOnly(false); setTagFilter(""); setUtmKeyFilter(""); setUtmValueFilter(""); setDateFrom(""); setDateTo(""); }}>필터 초기화</button>
           )}
           {!trashed && (
             <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -675,7 +699,7 @@ export function LeadsListPage() {
                   </>
                 ) : (
                   <>
-                    {form?.settingsConfig?.outboundWebhookEnabled === true && (
+                    {outboundEnabled && (
                       <button className="btn btn-ghost btn-sm" disabled={bulkBusy} aria-expanded={randomOpen}
                         onClick={() => {
                           setWindowStart(koreaInput(Date.now() + 60000));
@@ -712,7 +736,7 @@ export function LeadsListPage() {
             )}
           </div>
 
-          {randomOpen && !trashed && sel.count > 0 && form?.settingsConfig?.outboundWebhookEnabled === true && (
+          {randomOpen && !trashed && sel.count > 0 && outboundEnabled && (
             <div className="lp-schedule">
               <strong>선택한 {sel.count}건 랜덤 전송 예약 · 한국 시간</strong>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
@@ -725,6 +749,7 @@ export function LeadsListPage() {
                     onChange={(e) => setWindowEnd(e.target.value)} />
                 </label>
               </div>
+              {routing && <small>전송 시점의 업체별 잔여 한도에 따라 순차 배정합니다. 재시도는 기존 업체로만 전송하며 한도가 없으면 보류됩니다.</small>}
               <small>선택한 리드를 시간대 안에 분산합니다. 성공하면 접수 시각이 예약 시각으로 변경되고 원래 시각은 이력에 남습니다.</small>
               <div>
                 <button type="button" className="btn btn-primary btn-sm" disabled={bulkBusy} onClick={reserveSelected}>예약 저장</button>
@@ -787,6 +812,7 @@ export function LeadsListPage() {
                   </span>
                   <span className="fl-phone">{phone ? maskPhone(phone) : "—"}</span>
                   <span className="fl-summary" title={summary}>
+                    <OutboundLabel lead={l} />
                     {summary || "—"}
                     {(l.tags?.length ?? 0) > 0 && (
                       <span className="fl-tags">
@@ -867,6 +893,7 @@ export function LeadsListPage() {
       </main>
       {detailId != null && (
         <LeadSidePanel
+          key={detailId}
           leadId={detailId}
           formName={form?.name || "리드"}
           variant="drawer"

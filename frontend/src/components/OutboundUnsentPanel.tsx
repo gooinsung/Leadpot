@@ -8,7 +8,7 @@ import { toast } from "../lib/toast";
  * 서버는 <b>저장된</b> 리드폼 설정으로 한 건씩 보낸다 — 화면에서 고친 설정은 먼저 저장해야 반영된다.
  * 이미 성공·실패한 리드는 대상이 아니다(각 리드 상세의 [재시도]로 다시 보낸다).
  */
-export function OutboundUnsentPanel({ formId }: { formId: number }) {
+export function OutboundUnsentPanel({ formId, multi = false }: { formId: number; multi?: boolean }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [count, setCount] = useState<number | null>(null);
@@ -38,7 +38,9 @@ export function OutboundUnsentPanel({ formId }: { formId: number }) {
     const range = from || to ? ` (${from || "처음"} ~ ${to || "오늘"})` : " (전체 기간)";
     if (
       !window.confirm(
-        `미전송 DB ${count.toLocaleString()}건${range}을 지금 외부 URL 로 전송합니다.\n` +
+        (multi
+          ? `미전송 DB ${count.toLocaleString()}건${range} 중 업체별 잔여 한도 안에서 교대로 전송합니다.\n`
+          : `미전송 DB ${count.toLocaleString()}건${range}을 지금 외부 URL 로 전송합니다.\n`) +
           "외부 업체로 실제 고객 정보가 넘어가며 되돌릴 수 없습니다. 계속할까요?",
       )
     )
@@ -48,7 +50,9 @@ export function OutboundUnsentPanel({ formId }: { formId: number }) {
     try {
       const r = await sendOutboundUnsent(formId, from, to);
       toast.success(
-        r.remaining > 0
+        multi
+          ? `${r.queued.toLocaleString()}건을 전송 요청했습니다. 남은 ${r.remaining.toLocaleString()}건은 업체별 한도를 확인해주세요.`
+          : r.remaining > 0
           ? `${r.queued.toLocaleString()}건 전송을 시작했습니다. 남은 ${r.remaining.toLocaleString()}건은 다시 눌러 보내 주세요.`
           : `${r.queued.toLocaleString()}건 전송을 시작했습니다. 결과는 각 리드 상세에서 확인할 수 있습니다.`,
       );
@@ -66,6 +70,7 @@ export function OutboundUnsentPanel({ formId }: { formId: number }) {
       <span className="dash-sub" style={{ fontSize: 12 }}>
         연동을 켜기 전에 들어와 한 번도 전송되지 않은 DB를 지금 보냅니다. <b>저장된 설정</b> 기준으로 한 건씩
         전송하니, 설정을 바꿨다면 먼저 저장하세요.
+        {multi && " 교대 전송 시 업체별 한도를 적용합니다."}
       </span>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="접수 시작일" style={{ maxWidth: 170 }} />
