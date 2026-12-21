@@ -14,6 +14,7 @@ import com.leadpot.common.CopyNames;
 import com.leadpot.common.JsonCopies;
 import com.leadpot.common.error.InvalidSubmissionException;
 import com.leadpot.common.error.NotFoundException;
+import com.leadpot.integration.OutboundTarget;
 import com.leadpot.folder.Folder;
 import com.leadpot.folder.FolderKind;
 import com.leadpot.folder.FolderRepository;
@@ -175,6 +176,16 @@ public class FormService {
                 null, JsonCopies.map(src.getSettingsConfig()), Instant.now());
         // 빈 복사본에서 요청하지 않은 정기 알림이 시작되지 않게 한다.
         if (settings != null) settings.remove("telegramSummaryHours");
+        // 계약 수량을 쓰는 폼은 복사만으로 별도 한도가 시작되지 않게 한다.
+        if (OutboundTarget.routing(src)) settings.put("outboundRoutingEnabled", false);
+        if (settings != null && settings.get("outboundTargets") instanceof List<?> targets) {
+            settings.put("outboundTargets", targets.stream().map(entry -> {
+                if (!(entry instanceof Map<?, ?> target)) return entry;
+                var duplicate = new LinkedHashMap<Object, Object>(target);
+                duplicate.put("id", java.util.UUID.randomUUID().toString());
+                return duplicate;
+            }).toList());
+        }
         copy.setSettingsConfig(sanitizeSmsSettings(ownerId, settings));
         copy.setTrackingConfig(JsonCopies.map(src.getTrackingConfig()));
         copy.setFolderId(src.getFolderId());
@@ -244,6 +255,16 @@ public class FormService {
         //    계속 켜져 있던 리드폼의 기준 시각을 물려받을 수 있다.
         Map<String, Object> settings = AutoApproveSettings.stamp(
                 form.getSettingsConfig(), req.settingsConfig(), Instant.now());
+        OutboundTarget.validate(settings);
+        Object mode = settings == null ? null : settings.get("outboundMode");
+        boolean wasRouting = OutboundTarget.routing(form);
+        if (wasRouting && mode == null) {
+            throw new InvalidSubmissionException("순차 분배 설정이 변경됐습니다. 새로고침 후 다시 저장해주세요.");
+        }
+        if (form.getId() != null && wasRouting != "ROUND_ROBIN".equals(mode)
+                && leadRepository.hasOpenOutbound(form.getId())) {
+            throw new InvalidSubmissionException("예약·전송 중이거나 결과가 미확정인 리드가 있습니다. 처리 후 전송 방식을 변경해주세요.");
+        }
         form.setSettingsConfig(sanitizeSmsSettings(form.getOwnerId(), settings));
         form.setTrackingConfig(req.trackingConfig());
     }

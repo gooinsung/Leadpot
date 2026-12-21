@@ -21,6 +21,10 @@ public interface FormRepository extends JpaRepository<Form, Long> {
     @Query("update Form f set f.telegramSummaryAt = :next where f.id = :id and f.telegramSummaryAt = :expected")
     int advanceSummary(Long id, Instant expected, Instant next);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from Form f where f.id = :id")
+    Optional<Form> lockForRouting(Long id);
+
     List<Form> findByOwnerIdOrderByUpdatedAtDesc(Long ownerId);
 
     // 소유자 본인 리드폼만 조회 (K5 접근권한)

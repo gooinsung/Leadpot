@@ -32,6 +32,8 @@ import com.leadpot.form.Form;
 import com.leadpot.lead.Lead;
 
 import jakarta.annotation.PreDestroy;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 아웃바운드 웹훅 — 우리 쪽에 리드가 접수되면 <b>외부 URL 로 GET/POST 호출</b>해 전달한다
@@ -50,6 +52,11 @@ public class OutboundWebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(OutboundWebhookService.class);
     private static final int MAX_RESPONSE_LEN = 1000;
+
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
+    // 지정한 업체 이외의 주소로 리드가 넘어가지 않도록 배분 모드에서는 리다이렉트를 따르지 않는다.
+    private final HttpClient targetHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private final OutboundWebhookResultWriter resultWriter;
     private final HttpClient http = HttpClient.newBuilder()
@@ -74,7 +81,7 @@ public class OutboundWebhookService {
         executor.shutdown();
     }
 
-    /** 호출 결과. {@code success} 는 2xx 응답 여부 — 예외(타임아웃 등)도 실패로 취급한다. */
+    /** 단일 전송은 HTTP 2xx, 배분 전송은 업체별 성공 조건까지 확인한다. */
     public record Result(boolean success, Integer code, String body) {
         String status() {
             return success ? "SUCCESS" : "FAILED";
@@ -86,7 +93,7 @@ public class OutboundWebhookService {
      * 파라미터는 지금(트랜잭션 안에서) 스냅샷으로 확정한다 — 커밋 후 스레드는 엔티티를 못 읽는다.
      */
     public void dispatchOnLead(Form form, Lead lead) {
-        if (!active(form)) {
+        if (!singleActive(form)) {
             return;
         }
         try {
@@ -112,7 +119,7 @@ public class OutboundWebhookService {
      * 호출부(LeadService)가 이미 활성 트랜잭션 안에 있으므로 결과는 그 트랜잭션에서 lead 에 직접 반영한다.
      */
     public Result retry(Form form, Lead lead) {
-        if (!active(form)) {
+        if (!singleActive(form)) {
             throw new InvalidSubmissionException("이 리드폼은 외부 API 전달 연동이 꺼져 있습니다.");
         }
         String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
@@ -133,7 +140,7 @@ public class OutboundWebhookService {
      * @return 큐에 넣은 건수
      */
     public int dispatchBulk(Form form, List<Lead> leads) {
-        if (!active(form)) {
+        if (!singleActive(form)) {
             throw new InvalidSubmissionException("이 리드폼은 외부 API 전달 연동이 꺼져 있습니다.");
         }
         String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
@@ -168,13 +175,13 @@ public class OutboundWebhookService {
 
     /** 예약 이후 수신 주소가 바뀐 경우 다른 업체로 보내지 않는다. */
     public String targetHash(Form form) {
-        if (!active(form)) throw new InvalidSubmissionException("외부 API 전달 연동이 꺼져 있습니다.");
+        if (!singleActive(form)) throw new InvalidSubmissionException("외부 API 전달 연동이 꺼져 있습니다.");
         return com.leadpot.form.WebhookTokens.hash(str(form.getSettingsConfig().get("outboundWebhookUrl")));
     }
 
-    private boolean active(Form form) {
+    public boolean singleActive(Form form) {
         Map<String, Object> fs = form.getSettingsConfig();
-        return fs != null && Boolean.TRUE.equals(fs.get("outboundWebhookEnabled"))
+        return fs != null && !OutboundTarget.routing(form) && Boolean.TRUE.equals(fs.get("outboundWebhookEnabled"))
                 && notBlank(str(fs.get("outboundWebhookUrl")));
     }
 
@@ -195,11 +202,8 @@ public class OutboundWebhookService {
      * {@code digitsOnly=true} 면 값에서 숫자만 남긴다 — 텐핑 {@code {#ITEM_NOH#}} 처럼
      * 하이픈 없는 연락처를 요구하는 곳용(공개 폼 3칸 연락처는 {@code 010-1234-5678} 로 저장된다).
      */
-    @SuppressWarnings("unchecked")
-    private Map<String, String> buildParams(Form form, Lead lead) {
+    private Map<String, String> buildParams(Form form, Lead lead, Object raw) {
         Map<String, String> out = new LinkedHashMap<>();
-        Map<String, Object> fs = form.getSettingsConfig();
-        Object raw = fs == null ? null : fs.get("outboundWebhookParams");
         if (!(raw instanceof List<?> list)) {
             return out;
         }
@@ -364,29 +368,74 @@ public class OutboundWebhookService {
 
     private Prepared prepare(Form form, Lead lead) {
         try {
-            return new Prepared(buildParams(form, lead), null);
+            return new Prepared(buildParams(form, lead, form.getSettingsConfig().get("outboundWebhookParams")), null);
         } catch (InvalidSubmissionException e) {
             return new Prepared(Map.of(), e.getMessage());
         }
     }
 
+    /** 리드·업체별 전달. code=0은 전송 전 실패, null은 재전송에 앞서 확인이 필요한 결과다. */
+    public Result sendTarget(Form form, Lead lead, OutboundTarget target) {
+        if (!OutboundTarget.active(form) || !target.enabled()) {
+            return new Result(false, 0, "외부 DB 배분 또는 전송처가 비활성 상태입니다.");
+        }
+        HttpRequest req;
+        try {
+            req = request(target.url(), target.method(), buildParams(form, lead, target.params()));
+        } catch (InvalidSubmissionException e) {
+            return new Result(false, 0, e.getMessage());
+        } catch (RuntimeException e) {
+            return new Result(false, 0, "전송 주소와 파라미터 설정을 확인해주세요.");
+        }
+
+        try {
+            HttpResponse<String> response = targetHttp.send(req, HttpResponse.BodyHandlers.ofString());
+            int code = response.statusCode();
+            // 응답 본문에는 리드 정보·인증값이 있을 수 있으므로 판정에만 사용한다.
+            if (code >= 500 || code == 408) {
+                return new Result(false, null, "수신 여부 확인 필요 (HTTP " + code + ")");
+            }
+            if (code / 100 != 2) return new Result(false, code, "전송처가 요청을 거절했습니다.");
+            boolean accepted = switch (target.successMode()) {
+                case "HTTP" -> true;
+                case "CONTAINS" -> response.body().contains(target.successValue());
+                case "JSON" -> matchesJson(response.body(), target);
+                default -> false;
+            };
+            return new Result(accepted, code, accepted ? "전송 성공" : "전송처의 성공 판정 조건과 일치하지 않습니다.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Result(false, null, "전송이 중단됐습니다. 수신 여부를 확인해주세요.");
+        } catch (Exception e) {
+            return new Result(false, null, "응답을 확인하지 못했습니다. 전송처의 수신 여부를 확인해주세요.");
+        }
+    }
+
+    private static boolean matchesJson(String body, OutboundTarget target) {
+        var root = JSON.readTree(body);
+        if (root == null || !root.isObject()) throw new IllegalArgumentException("JSON 객체 응답이 필요합니다.");
+        var field = root.get(target.successField());
+        return field != null && !field.isNull() && field.isValueNode()
+                && target.successValue().equals(field.asString());
+    }
+
+    private static HttpRequest request(String url, String method, Map<String, String> params) {
+        String encoded = encode(params);
+        HttpRequest.Builder b = HttpRequest.newBuilder().timeout(Duration.ofSeconds(8));
+        if ("POST".equals(method)) {
+            return b.uri(URI.create(url))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(encoded))
+                    .build();
+        }
+        String sep = url.contains("?") ? "&" : "?";
+        return b.uri(URI.create(encoded.isEmpty() ? url : url + sep + encoded)).GET().build();
+    }
+
     private Result call(String url, String method, Prepared prepared) {
         if (prepared.error() != null) return new Result(false, null, prepared.error());
         try {
-            String encoded = encode(prepared.params());
-            HttpRequest.Builder b = HttpRequest.newBuilder().timeout(Duration.ofSeconds(8));
-            HttpRequest req;
-            if ("POST".equals(method)) {
-                req = b.uri(URI.create(url))
-                        .header("Content-Type", "application/x-www-form-urlencoded")
-                        .POST(HttpRequest.BodyPublishers.ofString(encoded))
-                        .build();
-            } else {
-                String sep = url.contains("?") ? "&" : "?";
-                req = b.uri(URI.create(encoded.isEmpty() ? url : url + sep + encoded))
-                        .GET()
-                        .build();
-            }
+            HttpRequest req = request(url, method, prepared.params());
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             boolean ok = res.statusCode() / 100 == 2;
             return new Result(ok, res.statusCode(), cut(res.body(), MAX_RESPONSE_LEN));
