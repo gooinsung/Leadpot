@@ -27,6 +27,7 @@ import com.leadpot.form.dto.FormBlockDto;
 import com.leadpot.form.dto.FormResponse;
 import com.leadpot.form.dto.FormSummary;
 import com.leadpot.integration.NotificationService;
+import com.leadpot.integration.OutboundTarget;
 import com.leadpot.ipblock.IpBlockService;
 import com.leadpot.ipblock.IpMatcher;
 import com.leadpot.ipblock.SiteIpBlockHit;
@@ -134,12 +135,21 @@ public class LeadService {
         lead.setReferer(cut(visitor.referer(), 1024));
         lead.setLanguage(cut(visitor.language(), 40));
 
+        if (outboundWebhookService.singleActive(form)) lead.expectSingleResult();
         leadRepository.save(lead);
 
         // 리드 접수 훅 — 커밋 후 비동기로 텔레그램/구글시트 알림(best-effort). 접수를 방해하지 않는다.
         notificationService.notifyNewLead(form, lead, () -> isLikelyDuplicate(form, req));
         // 아웃바운드 웹훅(외부 API 전달) — 연동이 꺼져 있으면 내부에서 조용히 아무 일도 하지 않는다.
-        outboundWebhookService.dispatchOnLead(form, lead);
+        if (OutboundTarget.active(form)) {
+            try {
+                lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), null);
+            } catch (RuntimeException ex) {
+                lead.setOutboundWebhookResult("HELD", null, "순차 분배 설정을 확인해주세요.", Instant.now());
+            }
+        } else {
+            outboundWebhookService.dispatchOnLead(form, lead);
+        }
         // 광고 자동화(V49, docs/AD-AUTOMATION-PLAN.md) — 커밋 후 별도 스레드에서 규칙 확인만 예약한다.
         // 편의 기능이라 접수와 철저히 무관해야 한다: 여기서는 DB 조회·매체 호출을 하지 않고, 무슨 일이 있어도
         // 접수를 실패시키지 않는다(트리거 내부도 예외를 삼키지만 한 번 더 감싼다).
@@ -290,6 +300,15 @@ public class LeadService {
             String from, String to, String utmKey, String utmValue,
             boolean unseen, boolean today, boolean outboundFailed, List<String> tags, String tagMode,
             Integer page, Integer size) {
+        return inbox(ownerId, status, q, formId, category, from, to, utmKey, utmValue, unseen, today,
+                outboundFailed, tags, tagMode, page, size, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public InboxResponse inbox(Long ownerId, String status, String q, Long formId, String category,
+            String from, String to, String utmKey, String utmValue,
+            boolean unseen, boolean today, boolean outboundFailed, List<String> tags, String tagMode,
+            Integer page, Integer size, String outboundTargetId, boolean outboundHeld) {
         // 1) 내 폼(formId → 이름, 태그)
         Map<Long, String> nameById = new LinkedHashMap<>();
         Map<Long, List<String>> formTags = new LinkedHashMap<>();
@@ -312,13 +331,23 @@ public class LeadService {
         int pageSize = size == null || size <= 0 ? INBOX_DEFAULT_SIZE : Math.min(size, INBOX_MAX_SIZE);
         if (nameById.isEmpty()) {
             return new InboxResponse(List.of(), 0, 0, pageSize,
-                    new InboxResponse.Counts(0, 0, 0, 0, List.of(), List.of(), Map.of(), Map.of(), List.of()));
+                    new InboxResponse.Counts(0, 0, 0, 0, List.of(), List.of(), Map.of(), Map.of(), List.of()), false, List.of());
         }
         List<Long> formIds = new ArrayList<>(nameById.keySet());
 
         // 2) 전체 활성 리드(최신순)
         List<Lead> all = leadRepository.findByFormIdInAndDeletedAtIsNullOrderByCreatedAtDesc(formIds);
 
+        Map<String, String> targetNames = new LinkedHashMap<>();
+        boolean hasOutboundHeld = false;
+        for (Lead l : all) {
+            if (formId != null && !formId.equals(l.getFormId())) continue;
+            if ("HELD".equals(l.getOutboundWebhookStatus())) hasOutboundHeld = true;
+            if (l.getOutboundTargetId() != null) {
+                String prefix = formId == null ? nameById.get(l.getFormId()) + " · " : "";
+                targetNames.putIfAbsent(l.getOutboundTargetId(), prefix + l.getOutboundTargetName());
+            }
+        }
         // 3) 드롭다운 옵션 카운트 — 전체 기준. 키는 statusKey(고정 코드 | C{id}).
         Instant todayStart = LocalDate.now(KST).atStartOfDay(KST).toInstant();
         Map<Long, Long> perForm = new LinkedHashMap<>();
@@ -402,6 +431,8 @@ public class LeadService {
             if (!wantTags.isEmpty() && !matchesContentTags(l, formTags, landingTags, wantTags, tagOr)) {
                 continue;
             }
+            if (outboundHeld && !"HELD".equals(l.getOutboundWebhookStatus())) continue;
+            if (outboundTargetId != null && !outboundTargetId.isBlank() && !outboundTargetId.equals(l.getOutboundTargetId())) continue;
             scopedCount++;
             // 미확인 = 마케터가 아직 안 연 리드(V32). 상태(NEW)와 무관하다 —
             // 상태는 광고주도 바꾸므로 '내가 봤는가'의 근거가 될 수 없다.
@@ -444,12 +475,14 @@ public class LeadService {
                         l.getCategory(),
                         l.getAnswers(), l.getStatus(), l.statusKey(), l.getTags(), l.getUtm(),
                         l.getCreatedAt(), l.getSeenAt(), l.getOutboundWebhookStatus(),
-                        l.getOutboundWebhookAckedAt(), l.getOutboundWebhookReviewAt(), l.getOutboundScheduledAt()))
+                        l.getOutboundWebhookAckedAt(), l.getOutboundWebhookReviewAt(), l.getOutboundScheduledAt(),
+                        l.getOutboundTargetId(), l.getOutboundTargetName()))
                 .toList();
 
         return new InboxResponse(items, filtered.size(), pageIndex, pageSize,
                 new InboxResponse.Counts(scopedCount, unseenCount, todayCount, outboundFailedCount, byForm, byCategory,
-                        byStatus, statusNames, resultByForm));
+                        byStatus, statusNames, resultByForm),
+                hasOutboundHeld, targetNames.entrySet().stream().map(e -> new InboxResponse.Target(e.getKey(), e.getValue())).toList());
     }
 
     /** 리드의 출처 리드폼 태그 + 들어온 랜딩 태그를 합쳐 고른 태그와 맞는지(AND: 모두 · OR: 하나라도). */
@@ -568,6 +601,10 @@ public class LeadService {
     public void softDelete(Long ownerId, Long leadId) {
         Lead lead = lockOwnedLead(ownerId, leadId);
         if (lead.getDeletedAt() == null) {
+            if (lead.routeAt() != null && lead.getOutboundScheduledAt() == null) {
+                lead.setOutboundWebhookResult(lead.getOutboundTargetId() == null ? "HELD" : "FAILED",
+                        null, "휴지통 이동으로 분배가 취소됐습니다.", Instant.now());
+            }
             if (!"PENDING".equals(lead.getOutboundWebhookStatus())) lead.scheduleOutbound(null, null);
             lead.setDeletedAt(Instant.now());
         }
@@ -582,7 +619,12 @@ public class LeadService {
     /** 영구 삭제(휴지통에서 완전 제거). 되돌릴 수 없음. */
     @Transactional
     public void permanentDelete(Long ownerId, Long leadId) {
-        leadRepository.delete(requireOwnedLead(ownerId, leadId));
+        Lead l = lockOwnedLead(ownerId, leadId);
+        if ("UNKNOWN".equals(l.getOutboundWebhookStatus()) ||
+                (l.getOutboundTargetId() != null && "PENDING".equals(l.getOutboundWebhookStatus()))) {
+            throw new InvalidSubmissionException("분배 결과를 확인한 뒤 영구 삭제해주세요.");
+        }
+        leadRepository.delete(l);
     }
 
     /**
@@ -892,7 +934,8 @@ public class LeadService {
                 || start.isBefore(now.truncatedTo(ChronoUnit.MINUTES)) || end.getEpochSecond() > 253402300799L) {
             throw new InvalidSubmissionException("시작은 현재 분부터, 종료는 시작과 현재 시각 이후로 지정해주세요.");
         }
-        String hash = outboundWebhookService.targetHash(formService.getEntity(formId));
+        Form form = formService.getEntity(formId);
+        String hash = scheduleHash(form);
         List<Lead> rows = leadRepository.lockOutboundSelection(formId, ids);
         if (rows.size() != ids.size() || rows.stream().anyMatch(l -> "PENDING".equals(l.getOutboundWebhookStatus()))) {
             throw new InvalidSubmissionException("선택한 리드에 전송 중이거나 예약할 수 없는 건이 있습니다.");
@@ -905,9 +948,18 @@ public class LeadService {
         for (int i = 0; i < rows.size(); i++) {
             long at = java.util.concurrent.ThreadLocalRandom.current().nextLong(
                     first + span * i / rows.size(), first + span * (i + 1) / rows.size());
-            rows.get(i).scheduleOutbound(Instant.ofEpochMilli(at), hash, end);
+            var row = rows.get(i);
+            OutboundRouter.checkTarget(form, row, null);
+            row.scheduleOutbound(Instant.ofEpochMilli(at), hash, end);
+            if (OutboundTarget.routing(form)) row.queueRoute(row.getOutboundScheduledAt(), hash, null);
         }
         return rows.size();
+    }
+
+    private String scheduleHash(Form form) {
+        if (!OutboundTarget.routing(form)) return outboundWebhookService.targetHash(form);
+        if (!OutboundTarget.active(form)) throw new InvalidSubmissionException("순차 분배가 꺼져 있습니다.");
+        return OutboundTarget.routingHash(form);
     }
 
     private Lead lockOwnedLead(Long ownerId, Long leadId) {
@@ -928,7 +980,11 @@ public class LeadService {
             lead.scheduleOutbound(null, null);
         } else {
             if (!at.isAfter(Instant.now()) || at.getEpochSecond() > 253402300799L) throw new InvalidSubmissionException("현재보다 이후 시각을 선택해주세요.");
-            lead.scheduleOutbound(at, outboundWebhookService.targetHash(formService.getEntity(lead.getFormId())));
+            Form form = formService.getEntity(lead.getFormId());
+            OutboundRouter.checkTarget(form, lead, null);
+            String hash = scheduleHash(form);
+            lead.scheduleOutbound(at, hash);
+            if (OutboundTarget.routing(form)) lead.queueRoute(at, hash, null);
         }
         return LeadResponse.from(lead);
     }
@@ -939,11 +995,22 @@ public class LeadService {
      */
     @Transactional
     public LeadResponse retryOutboundWebhook(Long ownerId, Long leadId) {
+        return retryOutboundWebhook(ownerId, leadId, null);
+    }
+
+    @Transactional
+    public LeadResponse retryOutboundWebhook(Long ownerId, Long leadId, String targetId) {
         Lead lead = lockOwnedLead(ownerId, leadId);
         if (lead.getOutboundScheduledAt() != null) {
             throw new InvalidSubmissionException("예약이 있습니다. 즉시 전송하려면 먼저 예약을 취소해주세요.");
         }
         Form form = formService.getEntity(lead.getFormId());
+        OutboundRouter.checkTarget(form, lead, targetId);
+        if (OutboundTarget.routing(form)) {
+            if (lead.getDeletedAt() != null) throw new InvalidSubmissionException("휴지통의 리드는 전송할 수 없습니다.");
+            lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), targetId);
+            return LeadResponse.from(lead);
+        }
         com.leadpot.integration.OutboundWebhookService.Result r = outboundWebhookService.retry(form, lead);
         lead.setOutboundWebhookResult(r.success() ? "SUCCESS" : "FAILED", r.code(), r.body(), java.time.Instant.now());
         return LeadResponse.from(lead);
@@ -999,7 +1066,19 @@ public class LeadService {
         Instant[] range = unsentRange(from, to);
         List<Lead> targets = leadRepository.findOutboundUnsent(formId, range[0], range[1],
                 org.springframework.data.domain.PageRequest.of(0, OUTBOUND_BULK_MAX));
-        int queued = outboundWebhookService.dispatchBulk(form, targets);
+        int queued;
+        if (OutboundTarget.routing(form)) {
+            String hash = scheduleHash(form);
+            Instant when = Instant.now();
+            for (Lead row : targets) {
+                OutboundRouter.checkEligible(form, row);
+                row.queueRoute(when, hash, null);
+                when = when.plusNanos(1000);
+            }
+            queued = targets.size();
+        } else {
+            queued = outboundWebhookService.dispatchBulk(form, targets);
+        }
         long total = leadRepository.countOutboundUnsent(formId, range[0], range[1]); // flush 후 PENDING 은 빠진다
         return new com.leadpot.lead.dto.OutboundUnsentResponse(queued + total, queued, total);
     }

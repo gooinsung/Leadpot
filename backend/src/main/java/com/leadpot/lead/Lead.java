@@ -169,6 +169,50 @@ public class Lead {
     @Column(name = "outbound_window_end")
     private Instant outboundWindowEnd;
 
+    // 단일 전송의 화면 상태는 그대로 두고 비동기 결과 도착 전 방식 변경만 막는다.
+    @Column(name = "outbound_single_pending")
+    private Boolean outboundSinglePending;
+
+    void expectSingleResult() { outboundSinglePending = true; }
+    boolean awaitingSingleResult() { return Boolean.TRUE.equals(outboundSinglePending); }
+
+    @Column(name = "outbound_route_at")
+    private Instant outboundRouteAt;
+
+    @Column(name = "outbound_requested_id", length = 36)
+    private String outboundRequestedId;
+
+    @Column(name = "outbound_target_id", length = 36)
+    private String outboundTargetId;
+
+    @Column(name = "outbound_target_name", length = 80)
+    private String outboundTargetName;
+
+    @Column(name = "outbound_assigned_hash", length = 64)
+    private String outboundAssignedHash;
+
+    public String getOutboundTargetId() { return outboundTargetId; }
+    public String getOutboundTargetName() { return outboundTargetName; }
+    String assignedHash() { return outboundAssignedHash; }
+    Instant routeAt() { return outboundRouteAt; }
+    String requestedId() { return outboundRequestedId; }
+
+    void queueRoute(Instant when, String hash, String requestedId) {
+        outboundRouteAt = when;
+        outboundTargetHash = hash;
+        outboundRequestedId = requestedId;
+        if (outboundScheduledAt == null) setOutboundWebhookResult("PENDING", null, null, when);
+    }
+
+    void assignTarget(String id, String name, String hash, Instant now) {
+        outboundRouteAt = null;
+        outboundRequestedId = null;
+        outboundTargetId = id;
+        outboundTargetName = name;
+        outboundAssignedHash = hash;
+        setOutboundWebhookResult("PENDING", null, null, now);
+    }
+
     public Instant getOutboundWindowEnd() { return outboundWindowEnd; }
 
     public Instant getOutboundScheduledAt() { return outboundScheduledAt; }
@@ -179,6 +223,8 @@ public class Lead {
     }
 
     public void scheduleOutbound(Instant at, String targetHash, Instant end) {
+        outboundRouteAt = null;
+        outboundRequestedId = null;
         outboundWindowEnd = end;
         outboundScheduledAt = at;
         outboundTargetHash = targetHash;
@@ -434,6 +480,7 @@ public class Lead {
     }
 
     public void setOutboundWebhookResult(String status, Integer code, String response, Instant sentAt) {
+        this.outboundSinglePending = null;
         this.outboundWebhookStatus = status;
         this.outboundWebhookCode = code;
         this.outboundWebhookResponse = response;
@@ -462,7 +509,7 @@ public class Lead {
 
     /** 아직 확인하지 않은 실패와 직접 미확인으로 표시한 성공만 모은다. */
     public boolean needsOutboundReview() {
-        return ("FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null)
+        return "UNKNOWN".equals(outboundWebhookStatus) || ("FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null)
                 || ("SUCCESS".equals(outboundWebhookStatus) && outboundWebhookReviewAt != null);
     }
 }

@@ -70,7 +70,7 @@ public class OutboundScheduleRunner {
     private Job claim(Long id) {
         Lead l = leads.lockForOutbound(id).orElse(null);
         Instant now = Instant.now();
-        if (l == null || l.getDeletedAt() != null || l.getOutboundScheduledAt() == null
+        if (l == null || l.routeAt() != null || l.getOutboundTargetId() != null || l.getDeletedAt() != null || l.getOutboundScheduledAt() == null
                 || l.getOutboundScheduledAt().isAfter(now)) return null;
         if (PENDING.equals(l.getOutboundWebhookStatus())) {
             if (l.getOutboundWebhookSentAt().isBefore(now.minus(STALE))) {
@@ -105,14 +105,18 @@ public class OutboundScheduleRunner {
         tx.executeWithoutResult(status -> leads.lockForOutbound(id).ifPresent(l -> {
             if (PENDING.equals(l.getOutboundWebhookStatus()) && l.getOutboundScheduledAt() != null) {
                 if (result.success()) {
-                    notes.save(new LeadNote(id, job.form().getOwnerId(), LeadNote.KIND_SYSTEM,
-                            "예약 전송 성공 · 원래 접수 시간 " + KST.format(l.getCreatedAt())
-                            + " → 변경 후 " + KST.format(l.getOutboundScheduledAt()) + " (한국 시간)"));
-                    l.applyScheduledTime();
+                    applySuccess(l, job.form().getOwnerId(), notes);
                 }
                 finish(l, result);
             }
         }));
+    }
+
+    static void applySuccess(Lead l, Long ownerId, LeadNoteRepository notes) {
+        notes.save(new LeadNote(l.getId(), ownerId, LeadNote.KIND_SYSTEM,
+                "예약 전송 성공 · 원래 접수 시간 " + KST.format(l.getCreatedAt())
+                + " → 변경 후 " + KST.format(l.getOutboundScheduledAt()) + " (한국 시간)"));
+        l.applyScheduledTime();
     }
 
     private static void finish(Lead l, OutboundWebhookService.Result result) {

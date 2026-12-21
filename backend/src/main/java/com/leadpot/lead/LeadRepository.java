@@ -8,6 +8,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface LeadRepository extends JpaRepository<Lead, Long> {
 
+    // 명시적으로 단일 ↔ 순차 분배를 변경할 때만 기존 예약과 진행 중인 전송을 보호한다.
+    @Query("select count(l) > 0 from Lead l where l.formId = :formId and "
+            + "(l.outboundSinglePending = true or l.outboundScheduledAt is not null or l.outboundWebhookStatus in ('PENDING','UNKNOWN'))")
+    boolean hasOpenOutbound(Long formId);
+
     // 활성 리드(휴지통 제외) — 목록·CSV
     List<Lead> findByFormIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long formId);
 
@@ -158,7 +163,16 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     @Query("select l from Lead l where l.formId = :formId and l.id in :ids and l.deletedAt is null order by l.id")
     List<Lead> lockOutboundSelection(@Param("formId") Long formId, @Param("ids") List<Long> ids);
 
+    @Query("select l.formId from Lead l where l.outboundRouteAt <= :now and l.deletedAt is null "
+            + "group by l.formId order by min(l.outboundRouteAt), l.formId")
+    List<Long> queuedForms(java.time.Instant now, org.springframework.data.domain.Pageable page);
+
+    @Query("select l.id from Lead l where l.formId = :formId and l.outboundRouteAt <= :now and l.deletedAt is null "
+            + "order by l.outboundRouteAt, l.id")
+    List<Long> queuedForForm(Long formId, java.time.Instant now, org.springframework.data.domain.Pageable page);
+
     @Query("select l.id from Lead l where l.outboundScheduledAt <= :now and l.deletedAt is null "
+            + "and l.outboundRouteAt is null and l.outboundTargetId is null "
             + "and (l.outboundWebhookStatus is null or l.outboundWebhookStatus <> 'PENDING' or l.outboundWebhookSentAt < :stale) "
             + "order by l.outboundScheduledAt, l.id")
     List<Long> dueOutbound(@Param("now") java.time.Instant now, @Param("stale") java.time.Instant stale,

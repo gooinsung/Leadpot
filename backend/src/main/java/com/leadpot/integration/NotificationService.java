@@ -257,7 +257,7 @@ public class NotificationService {
                 && notBlank(s.getTelegramBotToken()) && notBlank(s.getTelegramChatId());
     }
 
-    private void runAfterCommit(Runnable task) {
+    void runAfterCommit(Runnable task) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

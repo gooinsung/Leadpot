@@ -15,7 +15,11 @@ public record InboxResponse(
         int total,
         int page,
         int size,
-        Counts counts) {
+        Counts counts,
+        boolean hasOutboundHeld,
+        List<Target> outboundTargets) {
+
+    public record Target(String id, String name) {}
 
     /** 목록 한 줄. 출처 폼명을 함께 담아 어느 폼에서 왔는지 바로 보이게 한다. 상세는 {@code GET /api/leads/{id}} 로. */
     public record Item(
@@ -39,7 +43,9 @@ public record InboxResponse(
             /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
             java.time.Instant outboundWebhookAckedAt,
             Instant outboundWebhookReviewAt,
-            Instant outboundScheduledAt) {
+            Instant outboundScheduledAt,
+            String outboundTargetId,
+            String outboundTargetName) {
     }
 
     /** 사이드 rail 카운트(전체 기준). */

@@ -96,12 +96,14 @@ public class LeadController {
             @RequestParam(required = false, defaultValue = "false") boolean unseen,
             @RequestParam(required = false, defaultValue = "false") boolean today,
             @RequestParam(required = false, defaultValue = "false") boolean outboundFailed,
+            @RequestParam(required = false) String outboundTargetId,
+            @RequestParam(required = false, defaultValue = "false") boolean outboundHeld,
             @RequestParam(name = "tag", required = false) List<String> tags,
             @RequestParam(required = false) String tagMode,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size) {
         return leadService.inbox(userId(jwt), status, q, formId, category, from, to, utmKey, utmValue, unseen, today,
-                outboundFailed, tags, tagMode, page, size);
+                outboundFailed, tags, tagMode, page, size, outboundTargetId, outboundHeld);
     }
 
     /** 리드 단건 상세(본인 리드폼만). */
@@ -112,8 +114,9 @@ public class LeadController {
 
     /** 아웃바운드 웹훅(외부 API 전달) 재시도 — 그 자리에서 다시 호출하고 최신 결과를 담아 돌려준다. */
     @PostMapping("/{id}/webhook-out/retry")
-    public LeadResponse retryOutboundWebhook(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
-        return leadService.retryOutboundWebhook(userId(jwt), id);
+    public LeadResponse retryOutboundWebhook(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+            @RequestParam(required = false) String targetId) {
+        return leadService.retryOutboundWebhook(userId(jwt), id, targetId);
     }
 
     public record RandomSchedule(List<Long> ids, java.time.Instant start, java.time.Instant end) {}
