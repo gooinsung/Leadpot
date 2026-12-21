@@ -1,0 +1,69 @@
+/* 리드폼 편집 · 업체별 외부 DB 전송 */
+.outbound-delivery, .outbound-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 640px;
+  font-size: 14px;
+}
+.outbound-delivery :is(.field, .dash-sub) { margin: 0; }
+.outbound-delivery :is(.field, .input, .block-row > *) { min-width: 0; }
+.outbound-delivery .dash-sub { line-height: 1.6; }
+.outbound-box {
+  border: 1px solid var(--border);
+  padding: 14px;
+  border-radius: 14px;
+}
+.outbound-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.outbound-row strong { overflow-wrap: anywhere; }
+.outbound-row > button { margin-left: auto; }
+.outbound-stat {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.outbound-stat .outbound-row + .outbound-row {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.outbound-notice {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  border-radius: 10px;
+  margin: 0;
+}
+.outbound-grow { flex: 1 1 160px; }
+.outbound-choices, .outbound-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.outbound-choices button {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  text-align: left;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font: inherit;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.outbound-choices button span { font-size: 12px; color: var(--muted); }
+.outbound-choices button[aria-pressed="true"] {
+  color: var(--indigo-ink);
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+}

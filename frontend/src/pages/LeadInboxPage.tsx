@@ -1,3 +1,5 @@
+import { OutboundFilter, OutboundLabel } from "../components/OutboundLeadInfo";
+import { HELD_FILTER } from "../lib/outboundRouting";
 import { scheduleLabel } from "../lib/outboundTime";
 import { useCallback, useEffect, useState } from "react";
 import { Loading } from "../components/Loading";
@@ -64,6 +66,7 @@ export function LeadInboxPage() {
   const [view, setView] = useState<"all" | "today" | "unseen" | "outboundFailed">("all");
   const [statusFilter, setStatusFilter] = useState("");
   const [formFilter, setFormFilter] = useState<number | null>(null);
+  const [targetFilter, setTargetFilter] = useState("");
   // 분야 필터(V34) — 폼에 지정한 업종 구분(개인회생 등)으로 거른다. "오늘 개인회생 전반" 용.
   const [categoryFilter, setCategoryFilter] = useState("");
   // 리드폼·랜딩 태그(V46) 필터 — 여러 개 + 모두 포함(AND)/하나라도(OR). 리드의 출처 폼·랜딩 태그로 거른다.
@@ -112,6 +115,8 @@ export function LeadInboxPage() {
         // '오늘'은 기간을 덮어쓰지 않고 기간 안에서 좁힌다 — 세그먼트 숫자도 서버가 같은 필터 안에서 센다.
         today: view === "today",
         outboundFailed: view === "outboundFailed",
+        outboundHeld: targetFilter === HELD_FILTER,
+        outboundTargetId: targetFilter && targetFilter !== HELD_FILTER ? targetFilter : undefined,
         from: fromDate || undefined,
         to: toDate || undefined,
         status: statusFilter || undefined,
@@ -132,7 +137,7 @@ export function LeadInboxPage() {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, statusFilter, formFilter, categoryFilter, tagSel, tagMode, fromDate, toDate, utmKey, utmValue, q, page]);
+  }, [view, statusFilter, formFilter, categoryFilter, targetFilter, tagSel, tagMode, fromDate, toDate, utmKey, utmValue, q, page]);
 
   useEffect(() => {
     load();
@@ -174,7 +179,7 @@ export function LeadInboxPage() {
   // 필터가 바뀌면 1페이지로
   useEffect(() => {
     setPage(1);
-  }, [view, statusFilter, formFilter, categoryFilter, tagSel, tagMode, fromDate, toDate, utmKey, utmValue, q]);
+  }, [view, statusFilter, formFilter, categoryFilter, targetFilter, tagSel, tagMode, fromDate, toDate, utmKey, utmValue, q]);
 
   const counts = data?.counts;
   const items = data?.items ?? [];
@@ -194,6 +199,7 @@ export function LeadInboxPage() {
     setView("all");
     setStatusFilter("");
     setFormFilter(null);
+    setTargetFilter("");
     setCategoryFilter("");
     setTagSel([]);
     setTagMode("and");
@@ -355,7 +361,7 @@ export function LeadInboxPage() {
               {/* 폼이 수십 개라 목록에서 찾기 어려워 검색되는 드롭다운으로(2026-10-30). 0 = '모든 폼'(폼 id 는 1부터). */}
               <SearchableSelect
                 value={formFilter ?? 0}
-                onChange={(v) => setFormFilter(v ? v : null)}
+                onChange={(v) => { setFormFilter(v ? v : null); setTargetFilter(""); }}
                 options={[
                   { value: 0, label: "모든 폼" },
                   ...(counts?.byForm ?? []).map((f) => ({ value: f.formId, label: `${f.formName} ${f.count}` })),
@@ -368,6 +374,9 @@ export function LeadInboxPage() {
                 <a className="btn btn-ghost btn-sm" href={sheetUrl} target="_blank" rel="noreferrer">
                   시트 열기 ↗
                 </a>
+              )}
+              {(targetFilter || data?.hasOutboundHeld || !!data?.outboundTargets?.length || items.some(i => i.outboundWebhookStatus === "HELD")) && (
+                <OutboundFilter targets={data?.outboundTargets ?? []} value={targetFilter} onChange={setTargetFilter} />
               )}
               {/* 분야 필터(V34) — 분야 지정된 폼이 하나도 없으면 숨긴다 */}
               {(counts?.byCategory?.length ?? 0) > 0 && (
@@ -548,7 +557,7 @@ export function LeadInboxPage() {
               <Loading />
             ) : items.length === 0 ? (
               <div className="il-empty">
-                {(counts?.all ?? 0) === 0 ? (
+                {!targetFilter && (counts?.all ?? 0) === 0 ? (
                   <>
                     <p>아직 접수된 리드가 없습니다.</p>
                     <Link className="btn btn-primary btn-sm" to="/forms">리드폼 보러 가기</Link>
@@ -625,6 +634,7 @@ export function LeadInboxPage() {
       {/* ≤900px: 행 탭 → 상세 서랍(전체 화면) */}
       {isNarrow && openId != null && (
         <LeadSidePanel
+          key={openId}
           leadId={openId}
           variant="drawer"
           formName={items.find((i) => i.id === openId)?.formName}
@@ -743,7 +753,7 @@ function InboxCard({
             전달 미확인
           </span>
         )}
-        {item.outboundWebhookStatus === "FAILED" && !item.outboundWebhookAckedAt && (
+        {item.outboundWebhookStatus === "FAILED" && !item.outboundTargetName && !item.outboundWebhookAckedAt && (
           <span className="il-outfail" title="외부 API 전달 최신 결과가 실패입니다. 리드를 열어 재전송할 수 있습니다.">
             전달 실패
           </span>
@@ -758,6 +768,7 @@ function InboxCard({
         )}
         <span className="il-summary">{summarizeAnswers(item.answers, [pickName(item.answers), phone])}</span>
       </div>
+      <OutboundLabel lead={item} />
     </div>
   );
 }

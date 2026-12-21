@@ -608,3 +608,35 @@ th.sel-col, td.sel-col { width: 34px; padding-right: 0; }
 .lp-schedule label { display: grid; gap: 5px; min-width: 0; }
 .lp-schedule input { width: 100%; min-width: 0; font-size: 16px; }
 .lp-schedule small { font-size: 13px; color: var(--muted); }
+
+/* 외부 DB 순차 분배 — 전송 상태를 리드의 영업 상태와 별도 표기한다. */
+.outbound-filter { width: auto; max-width: min(100%, 210px); }
+.outbound-label {
+  display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%;
+  margin-top: 4px; font-size: 12px; line-height: 1.55; color: var(--indigo-ink);
+}
+.outbound-label > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outbound-label > :last-child {
+  background: var(--indigo-soft); padding: 1px 7px; border-radius: 999px;
+  white-space: nowrap; font-size: 11px; font-weight: 700;
+}
+.outbound-label:is([data-status="FAILED"], [data-status="UNKNOWN"]) > :last-child {
+  color: var(--rose-ink); background: var(--rose-soft);
+}
+.outbound-history {
+  margin-top: 10px; font-size: 13px; color: var(--muted);
+  max-height: 230px; overflow: auto; overflow-wrap: anywhere;
+}
+.outbound-history summary { font-weight: 600; color: var(--text); cursor: pointer; }
+.outbound-history > div { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.outbound-history strong { color: var(--text); }
+.outbound-pick {
+  display: grid; gap: 5px; min-width: 0; margin: 10px 0;
+  font-size: 13px; color: var(--muted);
+}
+.outbound-pick > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.outbound-pick select { min-width: 0; width: 100%; }
+/* 업체 필터가 붙은 모바일 리드 목록은 필터 높이가 화면 절반을 넘어 선택·예약을 가릴 수 있다. */
+@media (max-width: 700px) {
+  .filter-bar:has(.outbound-filter) { position: static; }
+}

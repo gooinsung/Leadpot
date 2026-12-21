@@ -490,8 +490,7 @@ export interface Lead {
   /** 내(마케터)가 열어본 시각. null = '미확인'. 리드 상태와 무관하다(V32). */
   seenAt: string | null;
   /** 아웃바운드 웹훅(외부 API 전달) 최신 시도 결과. null = 아직 시도한 적 없음(연동 꺼짐 포함). */
-  /** PENDING = 미전송 일괄 전송으로 대기열에 들어가 아직 결과가 없는 상태. null = 시도한 적 없음. */
-  outboundWebhookStatus: "SUCCESS" | "FAILED" | "PENDING" | null;
+  outboundWebhookStatus: OutboundStatus | null;
   outboundWebhookCode: number | null;
   outboundWebhookResponse: string | null;
   outboundWebhookSentAt: string | null;
@@ -500,6 +499,8 @@ export interface Lead {
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
   outboundScheduledAt: string | null;
+  outboundTargetId?: string | null;
+  outboundTargetName?: string | null;
 }
 
 export interface LeadNote {
@@ -550,12 +551,14 @@ export interface InboxItem {
   /** 내(마케터)가 열어본 시각. null = '미확인'(V32). 상태와 무관하다. */
   seenAt: string | null;
   /** 외부 API 전달(V40) 최신 결과 — SUCCESS | FAILED | null(전달한 적 없음). */
-  outboundWebhookStatus: string | null;
+  outboundWebhookStatus: OutboundStatus | null;
   /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
   outboundWebhookAckedAt: string | null;
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
   outboundScheduledAt: string | null;
+  outboundTargetId?: string | null;
+  outboundTargetName?: string | null;
 }
 export interface InboxCounts {
   all: number;
@@ -577,6 +580,8 @@ export interface InboxCounts {
   statusNames: Record<string, string>;
 }
 export interface InboxResponse {
+  hasOutboundHeld?: boolean;
+  outboundTargets?: { id: string; name: string }[];
   items: InboxItem[];
   total: number;
   page: number;
@@ -597,8 +602,10 @@ export interface InboxFilter {
   unseen?: boolean;
   /** '오늘' 보기 — from/to 기간 안에서 오늘 접수분만. */
   today?: boolean;
-  /** '전달 실패·미확인' 보기 — 미처리 실패와 직접 미확인으로 표시한 성공을 포함한다. */
+  /** '전달 실패·미확인' 보기 — 미처리 실패, 수신 확인 필요, 직접 미확인으로 표시한 성공을 포함한다. */
   outboundFailed?: boolean;
+  outboundTargetId?: string;
+  outboundHeld?: boolean;
   /** 리드폼·랜딩 태그(V46) — 출처 리드폼 + 들어온 랜딩 태그 기준. */
   tags?: string[];
   /** and(기본) = 모두 포함 · or = 하나라도. */
@@ -660,6 +667,8 @@ export function getInbox(filter: InboxFilter = {}): Promise<InboxResponse> {
   }
   if (filter.unseen) p.set("unseen", "true");
   if (filter.today) p.set("today", "true");
+  if (filter.outboundTargetId) p.set("outboundTargetId", filter.outboundTargetId);
+  if (filter.outboundHeld) p.set("outboundHeld", "true");
   if (filter.outboundFailed) p.set("outboundFailed", "true");
   (filter.tags ?? []).forEach((t) => p.append("tag", t));
   if (filter.tags?.length && filter.tagMode === "or") p.set("tagMode", "or");
@@ -904,9 +913,95 @@ export function updateLeadTags(id: number, tags: string[]): Promise<Lead> {
   return request<Lead>(`/api/leads/${id}/tags`, { method: "PUT", body: { tags } });
 }
 
-/** 아웃바운드 웹훅(외부 API 전달) 재시도 — 그 자리에서 다시 호출하고 최신 결과가 담긴 리드를 돌려준다. */
-export function retryOutboundWebhook(id: number): Promise<Lead> {
-  return request<Lead>(`/api/leads/${id}/webhook-out/retry`, { method: "POST" });
+// ---------- 외부 API 전달 · 순차 분배 ----------
+export interface OutboundWebhookParam {
+  name: string;
+  source: "fixed" | "answer" | "builtin" | "uniqueKey";
+  timeFormat?: "full" | "short" | "date" | "none";
+  suffix?: "ip" | "leadId";
+  ipDigits?: number;
+  value: string;
+  varKey?: string;
+  /** true 면 값에서 숫자만 남겨 보낸다(예: 텐핑 {#ITEM_NOH#} — 하이픈 없는 연락처). */
+  digitsOnly?: boolean;
+  /**
+   * 한 항목을 나눠 보낼 때 고른 부분 — 없으면 답변 전체.
+   * '주소 + 상세주소': address=주소만 / detail=상세주소만. '라디오 묶음': row:N = N번째(0부터) 질문의 답만.
+   * '주소'·'주소 + 상세주소': tpl = addrTemplate 으로 우편번호·도로명·지번 등을 직접 조합.
+   */
+  part?: string;
+  /** part 가 row:N 일 때 그 질문명 — 행별 답을 따로 남기기 전에 접수된 리드에서 답을 찾는 데 쓴다. */
+  rowLabel?: string;
+  /** part 가 tpl 일 때 주소 조합 형식 — 예: "{우편번호} {지번} {상세주소}" (주소 항목 전용, 사용자 지시 2026-10-20). */
+  addrTemplate?: string;
+}
+
+export interface OutboundTarget {
+  id: string;
+  name: string;
+  enabled: boolean;
+  url: string;
+  method: "GET" | "POST";
+  params: OutboundWebhookParam[];
+  dailyLimit?: number | null;
+  totalLimit?: number | null;
+  autoResume: boolean;
+  successMode: "HTTP" | "CONTAINS" | "JSON";
+  successValue?: string;
+  successField?: string;
+}
+
+export interface OutboundTargetStats {
+  id: string;
+  name: string;
+  today: number;
+  total: number;
+  pending: number;
+  dailyLimit: number | null;
+  totalLimit: number | null;
+  state: "ACTIVE" | "DAILY" | "TOTAL" | "PAUSED" | "DISABLED" | "BUSY";
+}
+
+export interface OutboundProgress {
+  targets: OutboundTargetStats[];
+  nextId: string | null;
+  day: string;
+}
+
+export type OutboundStatus = "SUCCESS" | "FAILED" | "PENDING" | "HELD" | "UNKNOWN";
+
+export interface OutboundAttempt {
+  id: number;
+  targetId: string;
+  targetName: string;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  resolvedAt?: string | null;
+  code: number | null;
+}
+
+export function getOutboundProgress(formId: number) {
+  return request<OutboundProgress>(`/api/forms/${formId}/outbound-progress`);
+}
+
+export function resumeOutboundTarget(formId: number, id: string) {
+  return request<OutboundProgress>(`/api/forms/${formId}/outbound-progress/${encodeURIComponent(id)}/resume`, { method: "POST" });
+}
+
+export function getOutboundHistory(id: number) {
+  return request<OutboundAttempt[]>(`/api/leads/${id}/webhook-out/history`);
+}
+
+/** 응답 유실 등으로 확인이 필요한 건을 수신처 확인 후 수동으로 확정한다. */
+export function resolveOutbound(id: number, success: boolean) {
+  return request<Lead>(`/api/leads/${id}/webhook-out/resolve?success=${success}`, { method: "POST" });
+}
+
+/** 외부 API 전달 재시도. 순차 분배는 대기열에 등록한 뒤 PENDING 상태로 응답한다. */
+export function retryOutboundWebhook(id: number, targetId?: string): Promise<Lead> {
+  const query = targetId ? `?targetId=${encodeURIComponent(targetId)}` : "";
+  return request<Lead>(`/api/leads/${id}/webhook-out/retry${query}`, { method: "POST" });
 }
 
 /**

@@ -1,5 +1,8 @@
 import { koreaInput, scheduleIso, scheduleLabel } from "../lib/outboundTime";
-import { useCallback, useEffect, useState } from "react";
+import { canRecoverPending, deliveryBlockReason, deliveryLabel, outboundEnabledForMode, routingTargets } from "../lib/outboundRouting";
+import { toast } from "../lib/toast";
+import { OutboundHistory, OutboundPicker } from "./OutboundLeadInfo";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { Loading } from "./Loading";
 import {
   addLeadNote,
@@ -10,6 +13,7 @@ import {
   listAsRequests,
   listLeadNotes,
   resolveAsRequest,
+  resolveOutbound,
   retryOutboundWebhook,
   scheduleOutbound,
   ackOutboundWebhook,
@@ -106,7 +110,21 @@ export function LeadSidePanel({
   const [advActivity, setAdvActivity] = useState<LeadAdvertiserActivity | null>(null);
   const [advOpen, setAdvOpen] = useState(false);
   // 이 리드의 리드폼에 외부 API 전달이 켜져 있는지 — 한 번도 전송 안 된 리드에 [지금 전송]을 띄울지 판단한다.
-  const [outboundEnabled, setOutboundEnabled] = useState(false);
+  const [outboundConfig, setOutboundConfig] = useState<Record<string, unknown> | null>(null);
+  const [targetId, setTargetId] = useState("");
+  const routing = outboundConfig?.outboundMode === "ROUND_ROBIN";
+  const targets = routingTargets(outboundConfig).filter(t => t.enabled !== false);
+  const outboundEnabled = outboundEnabledForMode(outboundConfig) &&
+    (routing || !!(outboundConfig?.outboundWebhookUrl as string | undefined)?.trim());
+  const webhookStatus = lead?.outboundWebhookStatus;
+  const reserved = lead?.outboundScheduledAt;
+  const blockReason = lead && outboundConfig ? deliveryBlockReason(lead, routing) : "";
+  const canSend = outboundEnabled && !blockReason;
+  const recoverPending = outboundEnabled && lead && canRecoverPending(lead, routing);
+  const canSendNow = (canSend && !reserved) || recoverPending;
+  const canPick = canSend && routing && !lead?.outboundTargetId && !reserved && schedule === null &&
+    (!webhookStatus || webhookStatus === "HELD");
+  const selectedTarget = canPick ? targets.find(t => t.id === targetId) : undefined;
   // 답변 수정 — 입력칸은 이 리드의 리드폼 항목에서 만든다(선택형은 선택형 그대로).
   const [formBlocks, setFormBlocks] = useState<FormBlock[]>([]);
   const [editing, setEditing] = useState(false);
@@ -127,14 +145,14 @@ export function LeadSidePanel({
       setAsHistory(as);
       setAdvActivity(adv);
       getLeadStatusOptions(l.formId).then(setOptions).catch(() => setOptions([]));
-      setOutboundEnabled(false);
+      setOutboundConfig(null);
+      setTargetId("");
       getForm(l.formId)
         .then((f) => {
           setFormBlocks(f.blocks);
-          const c = f.settingsConfig;
-          setOutboundEnabled(c?.outboundWebhookEnabled === true && !!(c?.outboundWebhookUrl as string | undefined)?.trim());
+          setOutboundConfig(f.settingsConfig ?? {});
         })
-        .catch(() => setOutboundEnabled(false));
+        .catch(() => setOutboundConfig(null));
       return l;
     } catch {
       setLead(null);
@@ -154,6 +172,28 @@ export function LeadSidePanel({
     setAdvOpen(false);
     reload();
   }, [reload]);
+
+  // 순차 분배는 배정 후 비동기 전송한다. 상세를 열어 둔 동안만 잠시 결과를 확인한다.
+  const reflectDelivery = useEffectEvent((updated: Lead) => {
+    setLead(updated);
+    onChanged?.(updated);
+  });
+  useEffect(() => {
+    if (webhookStatus !== "PENDING" || busy) return;
+    let active = true;
+    let remaining = 12;
+    async function check() {
+      const updated = await getLead(leadId).catch(() => null);
+      if (!active) return;
+      if (updated && updated.outboundWebhookStatus !== "PENDING") {
+        reflectDelivery(updated);
+      } else if (--remaining > 0) {
+        timer = window.setTimeout(check, 2500);
+      }
+    }
+    let timer = window.setTimeout(check, 2000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [leadId, webhookStatus, busy]);
 
   // ESC 로 닫기 (pane 은 상시 표시라 서랍에서만 의미가 있지만 무해)
   useEffect(() => {
@@ -217,17 +257,40 @@ export function LeadSidePanel({
     }
   }
 
-  /** 아웃바운드 웹훅(외부 API 전달) 재시도 — 그 자리에서 다시 호출하고 결과를 반영한다. */
   async function retryWebhook() {
-    if (!lead || busy) return;
+    if (!lead || busy || !canSendNow || schedule !== null) return;
+    if (selectedTarget && !window.confirm(`#${lead.id} 리드를 ${selectedTarget.name}에 지정 전송할까요? 업체 한도는 그대로 적용됩니다.`)) return;
     setBusy(true);
-    setError("");
+    setScheduleError("");
     try {
-      const updated = await retryOutboundWebhook(leadId);
+      const updated = await retryOutboundWebhook(leadId, selectedTarget?.id);
+      if (updated.outboundWebhookStatus === "PENDING") {
+        toast.info(`#${leadId} 전송 요청을 등록했습니다. 수신 결과는 잠시 후 확인해주세요.`);
+      }
+      setTargetId("");
       setLead(updated);
       onChanged?.(updated);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "전송에 실패했습니다.");
+      setScheduleError(e instanceof ApiError ? e.message : "전송에 실패했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resolveDelivery(success: boolean) {
+    if (!lead || busy || webhookStatus !== "UNKNOWN") return;
+    const outcome = success ? "수신 완료로 확정하고 성공 건수에 반영합니다." : "미수신으로 확정하고 확보해 둔 한도를 반환합니다.";
+    if (!window.confirm(`#${lead.id} · ${lead.outboundTargetName ?? "담당 업체"}에 수신 여부를 확인하셨나요?\n${outcome} 이 작업은 전송을 실행하지 않습니다.`)) return;
+    setBusy(true);
+    setScheduleError("");
+    try {
+      const updated = await resolveOutbound(leadId, success);
+      setLead(updated);
+      listLeadNotes(leadId).then(setNotes).catch(() => {});
+      onChanged?.(updated);
+      toast.success(success ? "수신 완료로 확정했습니다." : "미수신으로 확정했습니다.");
+    } catch (e) {
+      setScheduleError(e instanceof ApiError ? e.message : "수신 결과를 확정하지 못했습니다.");
     } finally {
       setBusy(false);
     }
@@ -459,35 +522,33 @@ export function LeadSidePanel({
    * 아웃바운드 웹훅(외부 API 전달) 최신 결과 — 시도한 적 있을 때, 또는 연동이 켜진 리드폼의 미전송 리드일 때 보인다.
    * 미전송 = 연동을 켜기 전에 들어온 리드 → [지금 전송]으로 바로 보낸다(사용자 지시 2026-11-06).
    */
-  const webhookStatus = lead?.outboundWebhookStatus;
-  const reserved = lead?.outboundScheduledAt;
-  const webhookSection = lead && (lead.outboundWebhookSentAt || outboundEnabled || reserved) && (
+  const webhookSection = lead && (webhookStatus || lead.outboundWebhookSentAt || outboundEnabled || reserved) && (
     <div className={split ? "card card-pad" : ""}>
       <div className="ip-section-label" style={split ? { marginTop: 0 } : undefined}>외부 API 전달</div>
+      {(lead.outboundTargetName || (routing && (!webhookStatus || webhookStatus === "HELD"))) && (
+        <div className="ip-answer">
+          <span className="ip-k">배정 업체</span>
+          <span className="ip-v">{lead.outboundTargetName || "미배정"}</span>
+        </div>
+      )}
       <div className="ip-answer">
         <span className="ip-k">결과</span>
-        <span className="ip-v">
-          {!webhookStatus ? (
-            <span className="badge">미전송</span>
-          ) : webhookStatus === "PENDING" ? (
-            <span className="badge">전송 대기</span>
-          ) : (
-            <span className={`badge ${webhookStatus === "SUCCESS" ? "b-normal" : "b-bad"}`}>
-              {webhookStatus === "SUCCESS" ? "성공" : "실패"}
-              {lead.outboundWebhookCode != null && ` · HTTP ${lead.outboundWebhookCode}`}
-            </span>
-          )}
+        <span className="ip-v" aria-live="polite">
+          <span className={`badge ${webhookStatus === "SUCCESS" ? "b-normal" : webhookStatus === "FAILED" || webhookStatus === "UNKNOWN" ? "b-bad" : ""}`}>
+            {deliveryLabel(webhookStatus)}
+            {lead.outboundWebhookCode != null && ` · HTTP ${lead.outboundWebhookCode}`}
+          </span>
         </span>
       </div>
       {lead.outboundWebhookSentAt && (
         <div className="ip-answer">
-          <span className="ip-k">{webhookStatus === "PENDING" ? "대기 등록" : "전송 시각"}</span>
+          <span className="ip-k">{webhookStatus === "PENDING" ? "대기 등록" : webhookStatus === "HELD" ? "보류 시각" : "전송 시각"}</span>
           <span className="ip-v">{fmtDateTime(lead.outboundWebhookSentAt)}</span>
         </div>
       )}
       {lead.outboundWebhookResponse && (
         <div className="ip-answer">
-          <span className="ip-k">응답값</span>
+          <span className="ip-k">{webhookStatus === "HELD" ? "보류 사유" : "응답값"}</span>
           <span className="ip-v" style={{ wordBreak: "break-all" }}>{lead.outboundWebhookResponse}</span>
         </div>
       )}
@@ -503,8 +564,23 @@ export function LeadSidePanel({
           <span className="ip-v">{fmtDateTime(lead.outboundWebhookReviewAt)}</span>
         </div>
       )}
-      {!webhookStatus && (
+      {!webhookStatus && !reserved && (
         <p className="dash-sub" style={{ margin: "4px 0 0" }}>외부 API 전달 연동을 켜기 전에 들어온 DB입니다.</p>
+      )}
+      {webhookStatus === "UNKNOWN" ? (
+        <p className="dash-sub">수신 여부가 불분명해 한도 1건을 확보해 두었습니다. 업체에 확인한 뒤 결과를 확정해주세요.</p>
+      ) : recoverPending ? (
+        <p className="dash-sub">일괄 전송 대기 중입니다. 중복 접수를 피하려면 전송이 중단됐고 업체에서 받지 못한 경우에만 재시도해주세요.</p>
+      ) : blockReason ? (
+        <p className="dash-sub">{blockReason}</p>
+      ) : webhookStatus === "HELD" && !reserved ? (
+        <p className="dash-sub">보류된 리드는 자동으로 다시 보내지 않습니다. 전송 설정과 한도를 확인한 뒤 직접 전송하거나 예약해주세요.</p>
+      ) : routing && webhookStatus === "FAILED" && (
+        <p className="dash-sub">재시도는 기존 배정 업체로만 가능합니다.</p>
+      )}
+      {canPick && (
+        <OutboundPicker formId={lead.formId} targets={targets} value={targetId} busy={busy}
+          onChange={id => { setTargetId(id); setScheduleError(""); }} />
       )}
       {reserved && (
         <div className="ip-answer">
@@ -512,12 +588,13 @@ export function LeadSidePanel({
           <span className="ip-v">{scheduleLabel(reserved)} (한국 시간)</span>
         </div>
       )}
-      {schedule !== null && (
+      {canSend && schedule !== null && (
         <div className="lp-schedule">
           <label>전송 일시 (한국 시간)
             <input aria-label="전송 일시" className="input" type="datetime-local" value={schedule}
               min={koreaInput(Date.now())} onChange={(e) => setSchedule(e.target.value)} />
           </label>
+          {routing && <small>{lead.outboundTargetId ? "기존 배정 업체로만 전송합니다." : "전송 시점에 업체를 순차 배정합니다."} 한도가 없으면 보류됩니다.</small>}
           <small>성공하면 접수 시각이 예약 시각으로 바뀌고 이전 시각은 이력에 남습니다.</small>
           {webhookStatus === "SUCCESS" && <strong>이미 성공한 건입니다. 수신처에 중복 접수될 수 있습니다.</strong>}
           <div>
@@ -529,14 +606,20 @@ export function LeadSidePanel({
       {scheduleError && <p role="alert" className="auth-error">{scheduleError}</p>}
       <div className="ip-actions">
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          {!reserved && (
-            <button className="btn btn-ghost btn-sm" disabled={busy || schedule !== null} onClick={retryWebhook}>
-              {webhookStatus ? "재시도" : "지금 전송"}
+          {webhookStatus === "UNKNOWN" && (
+            <>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => resolveDelivery(true)}>수신 완료로 확정</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => resolveDelivery(false)}>미수신으로 확정</button>
+            </>
+          )}
+          {canSendNow && (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy || schedule !== null} onClick={retryWebhook}>
+              {recoverPending || webhookStatus === "FAILED" || webhookStatus === "SUCCESS" ? "재시도" : "지금 전송"}
             </button>
           )}
           {schedule === null && webhookStatus !== "PENDING" && (
             <>
-              {outboundEnabled && <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+              {canSend && <button type="button" className="btn btn-ghost btn-sm" disabled={busy || !!selectedTarget}
                 onClick={() => { setScheduleError(""); setSchedule(koreaInput(reserved ? Date.parse(reserved) : Date.now() + 600000)); }}>
                 {reserved ? "예약 변경" : "전송 예약"}
               </button>}
@@ -574,6 +657,7 @@ export function LeadSidePanel({
           )}
         </div>
       </div>
+      {lead.outboundTargetId && <OutboundHistory leadId={lead.id} status={lead.outboundWebhookStatus} />}
     </div>
   );
 

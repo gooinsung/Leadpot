@@ -33,7 +33,8 @@ import { FormRenderer } from "../components/formRenderers/FormRenderer";
 import { ImageUploadField } from "../components/ImageUploadField";
 import { PixelFields } from "../components/PixelFields";
 import { WebhookLeadPanel } from "../components/WebhookLeadPanel";
-import { OutboundUnsentPanel } from "../components/OutboundUnsentPanel";
+import { OutboundDelivery } from "../components/OutboundDelivery";
+import { readOutbound, validateOutbound, writeOutbound } from "../lib/outboundSettings";
 import { CtaStyleFields } from "../components/CtaStyleFields";
 import { useAuth } from "../lib/authContext";
 import { useFormUsage } from "../lib/useFormUsage";
@@ -42,7 +43,6 @@ import { toast } from "../lib/toast";
 import { regenerateCalcSteps, stepsFromCalculator } from "../lib/calcSteps";
 import {
   CALCULATORS,
-  choiceAsField,
   findCalculator,
   CalcFollowUp,
   CalcResultView,
@@ -63,7 +63,6 @@ import {
   TEXT_EFFECTS,
   TEXT_SIZES,
   resolveTextBlockStyle,
-  ADDRESS_TOKENS,
   buttonChoiceLayout,
 } from "@leadpot/public-ui";
 
@@ -163,32 +162,6 @@ function SectionHead({ title, open, onToggle }: { title: string; open: boolean; 
       <span className={`card-h-caret${open ? " on" : ""}`} aria-hidden="true">▾</span>
     </button>
   );
-}
-
-/**
- * 아웃바운드 웹훅(외부 API 전달) 파라미터 한 개. source 에 따라 값을 어디서 가져올지 갈린다:
- * fixed = value 그대로 / answer = varKey 로 이 리드의 답변값 조회 / builtin = 시스템 값(ip 등, value 에 키).
- */
-interface OutboundWebhookParam {
-  name: string;
-  source: "fixed" | "answer" | "builtin" | "uniqueKey";
-  timeFormat?: "full" | "short" | "date" | "none";
-  suffix?: "ip" | "leadId";
-  ipDigits?: number;
-  value: string;
-  varKey?: string;
-  /** true 면 값에서 숫자만 남겨 보낸다(예: 텐핑 {#ITEM_NOH#} — 하이픈 없는 연락처). */
-  digitsOnly?: boolean;
-  /**
-   * 한 항목을 나눠 보낼 때 고른 부분 — 없으면 답변 전체.
-   * '주소 + 상세주소': address=주소만 / detail=상세주소만. '라디오 묶음': row:N = N번째(0부터) 질문의 답만.
-   * '주소'·'주소 + 상세주소': tpl = addrTemplate 으로 우편번호·도로명·지번 등을 직접 조합.
-   */
-  part?: string;
-  /** part 가 row:N 일 때 그 질문명 — 행별 답을 따로 남기기 전에 접수된 리드에서 답을 찾는 데 쓴다. */
-  rowLabel?: string;
-  /** part 가 tpl 일 때 주소 조합 형식 — 예: "{우편번호} {지번} {상세주소}" (주소 항목 전용, 사용자 지시 2026-10-20). */
-  addrTemplate?: string;
 }
 
 interface StepData {
@@ -391,11 +364,8 @@ export function FormEditPage() {
   const [sheetsTabName, setSheetsTabName] = useState("");
   const [sheetTest, setSheetTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [sheetTesting, setSheetTesting] = useState(false);
-  // 아웃바운드 웹훅: 리드 접수 시 외부 URL 로 GET/POST 전달(인바운드 웹훅 수신의 반대 방향).
-  const [outboundWebhookEnabled, setOutboundWebhookEnabled] = useState(false);
-  const [outboundWebhookUrl, setOutboundWebhookUrl] = useState("");
-  const [outboundWebhookMethod, setOutboundWebhookMethod] = useState<"GET" | "POST">("GET");
-  const [outboundWebhookParams, setOutboundWebhookParams] = useState<OutboundWebhookParam[]>([]);
+  const [savedOutbound, setSavedOutbound] = useState(() => readOutbound());
+  const [outbound, setOutbound] = useState(savedOutbound);
   const [tracking, setTracking] = useState<Record<string, unknown> | null>(null); // 광고 픽셀
   // 카드 접기 상태(브라우저에 기억). sec(key) 로 카드에 붙이고 SectionHead 로 제목을 그린다.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
@@ -496,10 +466,9 @@ export function FormEditPage() {
         setSmsLeadImageId((f.settingsConfig?.smsLeadImageId as string) || "");
         setSheetsSpreadsheetId((f.settingsConfig?.sheetsSpreadsheetId as string) || "");
         setSheetsTabName((f.settingsConfig?.sheetsTabName as string) || "");
-        setOutboundWebhookEnabled(f.settingsConfig?.outboundWebhookEnabled === true);
-        setOutboundWebhookUrl((f.settingsConfig?.outboundWebhookUrl as string) || "");
-        setOutboundWebhookMethod((f.settingsConfig?.outboundWebhookMethod as string) === "POST" ? "POST" : "GET");
-        setOutboundWebhookParams((f.settingsConfig?.outboundWebhookParams as OutboundWebhookParam[]) || []);
+        const loadedOutbound = readOutbound(f.settingsConfig);
+        setSavedOutbound(loadedOutbound);
+        setOutbound(loadedOutbound);
         setTracking(f.trackingConfig ?? null);
         const sorted = [...f.blocks].sort((a, b) => a.sortOrder - b.sortOrder);
         if (f.formType === "STEP") {
@@ -763,48 +732,6 @@ export function FormEditPage() {
   const answerBlocks = builtBlocks.filter(
     (b) => (b.blockType === "FIELD" || b.blockType === "CHOICE") && !!b.varKey,
   );
-  /** 외부 API 전달의 '숫자만' 옵션은 연락처 항목에만 보인다(기본형 fieldType·스텝형 답변 방식 모두 tel). */
-  const isTelVarKey = (varKey?: string) => {
-    const b = answerBlocks.find((x) => x.varKey === varKey);
-    if (!b) return false;
-    return (b.blockType === "CHOICE" ? stepAnswerType(b) : b.fieldType) === "tel";
-  };
-  /** '주소 + 상세주소' 항목인지 — 주소 직접 조합의 기본 형식에 {상세주소} 를 넣을지 정한다. */
-  const isAddressDetailVarKey = (varKey?: string) => {
-    const b = answerBlocks.find((x) => x.varKey === varKey);
-    if (!b) return false;
-    return (b.blockType === "CHOICE" ? choiceAsField(b) : b).fieldType === "address_detail";
-  };
-  /**
-   * 외부 API 전달에서 한 항목을 나눠 보낼 수 있는 부분 목록(없으면 null) — 기본형 fieldType·스텝형 답변 방식 모두.
-   * '주소 + 상세주소' → 주소/상세주소, '라디오 묶음' → 질문(행)별.
-   */
-  const outboundPartOptions = (varKey?: string): { value: string; label: string; rowLabel?: string }[] | null => {
-    const b = answerBlocks.find((x) => x.varKey === varKey);
-    if (!b) return null;
-    const f = b.blockType === "CHOICE" ? choiceAsField(b) : b;
-    if (f.fieldType === "address_detail") {
-      return [
-        { value: "", label: "하나로 보내기 (주소 + 상세주소)" },
-        { value: "address", label: "따로 보내기 — 주소만" },
-        { value: "detail", label: "따로 보내기 — 상세주소만" },
-        { value: "tpl", label: "직접 조합 — {우편번호} {도로명} {지번} …" },
-      ];
-    }
-    if (f.fieldType === "address") {
-      return [
-        { value: "", label: "저장된 주소 그대로 ((우편번호) 주소)" },
-        { value: "tpl", label: "직접 조합 — {우편번호} {도로명} {지번} …" },
-      ];
-    }
-    if (f.fieldType === "radio_group") {
-      return [
-        { value: "", label: "하나로 보내기 (모든 질문: 답)" },
-        ...groupRows(f).map((r, ri) => ({ value: `row:${ri}`, label: `따로 보내기 — ${r || `질문 ${ri + 1}`}`, rowLabel: r || `질문 ${ri + 1}` })),
-      ];
-    }
-    return null;
-  };
   // 국내 문자 과금 기준(EUC-KR): 한글 2byte. 90byte 를 넘으면 LMS 로 전환되어 단가가 오른다.
   const smsBytes = [...smsLeadBody].reduce((n, ch) => n + (ch.charCodeAt(0) < 0x80 ? 1 : 2), 0);
   /**
@@ -858,10 +785,7 @@ export function FormEditPage() {
       smsLeadImageId,
       sheetsSpreadsheetId: extractSpreadsheetId(sheetsSpreadsheetId),
       sheetsTabName: sheetsTabName.trim(),
-      outboundWebhookEnabled,
-      outboundWebhookUrl: outboundWebhookUrl.trim(),
-      outboundWebhookMethod,
-      outboundWebhookParams: outboundWebhookParams.filter((p) => p.name.trim()),
+      ...writeOutbound(outbound, savedOutbound),
     },
     trackingConfig: tracking ?? undefined,
     blocks: builtBlocks,
@@ -869,6 +793,11 @@ export function FormEditPage() {
 
   async function onSave() {
     setError("");
+    const outboundError = validateOutbound(outbound);
+    if (outboundError) {
+      toast.error(outboundError);
+      return;
+    }
     if (formType === "STEP") {
       for (const [i, item] of steps.entries()) {
         if (item.answerType !== "single") continue;
@@ -924,17 +853,6 @@ export function FormEditPage() {
     } finally {
       setSheetTesting(false);
     }
-  }
-
-  // ---- 아웃바운드 웹훅 파라미터 편집 ----
-  function addOutboundParam() {
-    setOutboundWebhookParams((prev) => [...prev, { name: "", source: "fixed", value: "" }]);
-  }
-  function patchOutboundParam(i: number, patch: Partial<OutboundWebhookParam>) {
-    setOutboundWebhookParams((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
-  }
-  function removeOutboundParam(i: number) {
-    setOutboundWebhookParams((prev) => prev.filter((_, idx) => idx !== i));
   }
 
   if (loading) return <Loading full />;
@@ -1763,167 +1681,14 @@ export function FormEditPage() {
 
             <div className="card card-pad" style={{ marginTop: 16 }} {...sec("outboundWebhook")}>
               <SectionHead title="외부 API 전달 (아웃바운드)" open={!collapsed.outboundWebhook} onToggle={() => toggleSection("outboundWebhook")} />
-              <label className="fr-check">
-                <input
-                  type="checkbox"
-                  checked={outboundWebhookEnabled}
-                  onChange={(e) => setOutboundWebhookEnabled(e.target.checked)}
-                /> 리드가 접수되면 외부 URL 로 자동 전달
-              </label>
-              <p className="dash-sub" style={{ marginTop: 6 }}>
-                타사 DB 수집 시스템 등으로 리드를 즉시 GET/POST 호출해 전달합니다. 위 "웹훅 수신"과는 반대 방향입니다.
-              </p>
-              {outboundWebhookEnabled && (
-                <div style={{ display: "grid", gap: 12, maxWidth: 640, marginTop: 8 }}>
-                  <label className="field">
-                    <span className="field-label">전달 URL</span>
-                    <input
-                      className="input"
-                      value={outboundWebhookUrl}
-                      onChange={(e) => setOutboundWebhookUrl(e.target.value)}
-                      placeholder="https://example.com/receive.php"
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">전송 방식</span>
-                    <select
-                      className="input"
-                      style={{ maxWidth: 160 }}
-                      value={outboundWebhookMethod}
-                      onChange={(e) => setOutboundWebhookMethod(e.target.value as "GET" | "POST")}
-                    >
-                      <option value="GET">GET</option>
-                      <option value="POST">POST</option>
-                    </select>
-                  </label>
-                  <div>
-                    <span className="field-label">전달 파라미터</span>
-                    {outboundWebhookParams.map((p, i) => (
-                      <div className="block-row" key={i} style={{ marginTop: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-                        <input
-                          className="input"
-                          style={{ maxWidth: 140 }}
-                          placeholder="파라미터명 (예: name)"
-                          value={p.name}
-                          onChange={(e) => patchOutboundParam(i, { name: e.target.value })}
-                        />
-                        <select
-                          className="input"
-                          style={{ maxWidth: 130 }}
-                          value={p.source}
-                          onChange={(e) => {
-                            const source = e.target.value as OutboundWebhookParam["source"];
-                            patchOutboundParam(i, {
-                              source, digitsOnly: false, value: "",
-                              name: source === "uniqueKey" && !p.name.trim() ? "unique_key" : p.name,
-                            });
-                          }}
-                        >
-                          <option value="fixed">고정값</option>
-                          <option value="answer">답변 항목</option>
-                          <option value="builtin">시스템 값</option>
-                          <option value="uniqueKey">고유 키 생성</option>
-                        </select>
-                        {p.source === "answer" ? (
-                          <select
-                            className="input"
-                            style={{ flex: 1, minWidth: 140 }}
-                            value={p.varKey ?? ""}
-                            onChange={(e) => patchOutboundParam(i, { varKey: e.target.value, part: undefined, rowLabel: undefined })}
-                          >
-                            <option value="">항목 선택…</option>
-                            {answerBlocks.map((b) => (
-                              <option key={b.varKey as string} value={b.varKey as string}>{blockLabel(b)}</option>
-                            ))}
-                          </select>
-                        ) : p.source === "builtin" ? (
-                          <select
-                            className="input"
-                            style={{ flex: 1, minWidth: 140 }}
-                            value={p.value}
-                            onChange={(e) => patchOutboundParam(i, { value: e.target.value })}
-                          >
-                            <option value="">선택…</option>
-                            <option value="ip">접속 IP</option>
-                            <option value="leadId">리드 번호</option>
-                            <option value="submittedAt">접수 시각</option>
-                            <option value="formName">리드폼 이름</option>
-                            <option value="userAgent">User-Agent(브라우저 정보)</option>
-                            <option value="referer">유입 경로(Referer)</option>
-                            <option value="landingUrl">랜딩 URL (랜딩 번호 포함)</option>
-                          </select>
-                        ) : p.source === "uniqueKey" ? (
-                          <KeyOptions param={p} patch={(change) => patchOutboundParam(i, change)} />
-                        ) : (
-                          <input
-                            className="input"
-                            style={{ flex: 1, minWidth: 140 }}
-                            placeholder="고정값"
-                            value={p.value}
-                            onChange={(e) => patchOutboundParam(i, { value: e.target.value })}
-                          />
-                        )}
-                        <button className="btn btn-ghost btn-sm danger" onClick={() => removeOutboundParam(i)}>삭제</button>
-                        {p.source === "answer" && outboundPartOptions(p.varKey) && (
-                          <label className="dash-sub" style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: -2 }}>
-                            보내는 방식
-                            <select
-                              className="input"
-                              style={{ maxWidth: 320, fontSize: 12, padding: "4px 8px" }}
-                              value={p.part ?? ""}
-                              onChange={(e) => {
-                                const opt = outboundPartOptions(p.varKey)?.find((o) => o.value === e.target.value);
-                                const tpl = e.target.value === "tpl";
-                                patchOutboundParam(i, {
-                                  part: e.target.value || undefined,
-                                  rowLabel: opt?.rowLabel,
-                                  addrTemplate: tpl ? p.addrTemplate || (isAddressDetailVarKey(p.varKey) ? "{우편번호} {도로명} {상세주소}" : "{우편번호} {도로명}") : undefined,
-                                });
-                              }}
-                            >
-                              {outboundPartOptions(p.varKey)!.map((o) => (
-                                <option key={o.value} value={o.value}>{o.label}</option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                        {p.source === "answer" && p.part === "tpl" && (
-                          <AddressTemplateField
-                            value={p.addrTemplate ?? ""}
-                            withDetail={isAddressDetailVarKey(p.varKey)}
-                            onChange={(v) => patchOutboundParam(i, { addrTemplate: v })}
-                          />
-                        )}
-                        {p.source === "answer" && (isTelVarKey(p.varKey) || p.digitsOnly) && (
-                          <label className="dash-sub" style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 4, fontSize: 12, marginTop: -2 }}>
-                            <input
-                              type="checkbox"
-                              checked={p.digitsOnly === true}
-                              onChange={(e) => patchOutboundParam(i, { digitsOnly: e.target.checked })}
-                            />
-                            숫자만 보내기(하이픈 제거, 예: 01012345678)
-                          </label>
-                        )}
-                      </div>
-                    ))}
-                    <div className="add-block-row">
-                      <button className="btn btn-ghost btn-sm" onClick={addOutboundParam}>+ 파라미터 추가</button>
-                    </div>
-                  </div>
-                  {outboundWebhookUrl && outboundWebhookParams.some((p) => p.name.trim()) && (
-                    <span className="dash-sub" style={{ fontSize: 12, wordBreak: "break-all" }}>
-                      예시({outboundWebhookMethod}): {outboundWebhookUrl}
-                      {outboundWebhookMethod === "GET"
-                        ? `?${outboundWebhookParams.filter((p) => p.name.trim()).map((p) => `${p.name}=...`).join("&")}`
-                        : " (파라미터는 POST 본문으로 전송)"}
-                    </span>
-                  )}
-                  <span className="dash-sub" style={{ fontSize: 12 }}>
-                    실제 전송 결과(성공/실패·응답값)는 각 리드 상세에서 확인하고 재시도할 수 있습니다.
-                  </span>
-                  {!isNew && id && <OutboundUnsentPanel formId={Number(id)} />}
-                </div>
-              )}
+              <OutboundDelivery
+                formId={isNew || !id ? null : Number(id)}
+                saved={savedOutbound}
+                config={outbound}
+                onChange={setOutbound}
+                answerBlocks={answerBlocks}
+                blockLabel={blockLabel}
+              />
             </div>
 
             <div className="card card-pad" style={{ marginTop: 16 }} {...sec("pixels")}>
@@ -2066,53 +1831,6 @@ function TextStyleFields({ block, onContent }: { block: FormBlock; onContent: (p
       <OptionalColorField label="글자색" emptyLabel="기본" value={(block.content?.color as string) ?? ""} onChange={(v) => onContent({ color: v })} />
       <OptionalColorField label="배경 박스" emptyLabel="없음" value={(block.content?.bg as string) ?? ""} onChange={(v) => onContent({ bg: v })} />
     </>
-  );
-}
-
-/**
- * 외부 API 전달 — 주소 항목을 우편번호·도로명·지번 등으로 직접 조합하는 형식 입력.
- * 자리표시자 버튼을 누르면 끝에 덧붙인다. 실제 치환은 백엔드 OutboundWebhookService.addressTemplateValue.
- */
-function AddressTemplateField({ value, withDetail, onChange }: { value: string; withDetail: boolean; onChange: (v: string) => void }) {
-  const tokens = ADDRESS_TOKENS.filter((t) => withDetail || t.token !== "{상세주소}");
-  const sample: Record<string, string> = {
-    "{우편번호}": "06234",
-    "{도로명}": "서울 강남구 테헤란로 123",
-    "{지번}": "서울 강남구 역삼동 737",
-    "{상세주소}": "101동 202호",
-    "{건물명}": "래미안",
-    "{법정동}": "역삼동",
-  };
-  const preview = tokens.reduce((out, t) => out.split(t.token).join(sample[t.token]), value).replace(/[ \t]+/g, " ").trim();
-  return (
-    <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", gap: 6, marginTop: -2 }}>
-      <input
-        className="input"
-        style={{ fontSize: 13 }}
-        placeholder="예: {우편번호} {지번} {상세주소}"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        spellCheck={false}
-      />
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-        {tokens.map((t) => (
-          <button
-            key={t.token}
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ fontSize: 12, padding: "2px 8px" }}
-            title={t.label}
-            onClick={() => onChange(value && !value.endsWith(" ") ? `${value} ${t.token}` : `${value}${t.token}`)}
-          >
-            {t.token}
-          </button>
-        ))}
-      </div>
-      <span className="dash-sub" style={{ fontSize: 12 }}>
-        보내는 값 예시: <code>{preview || "(비어 있음)"}</code>
-        {" "}— 지번이 없는 신축 등은 해당 자리가 비어서 빠진다.
-      </span>
-    </div>
   );
 }
 
@@ -2590,39 +2308,4 @@ function BlockFields({
     default:
       return <p className="dash-sub" style={{ margin: 0 }}>추가 설정 없음</p>;
   }
-}
-
-function KeyOptions({ param, patch }: {
-  param: OutboundWebhookParam;
-  patch: (change: Partial<OutboundWebhookParam>) => void;
-}) {
-  const format = param.timeFormat ?? "full";
-  const digits = param.ipDigits ?? 6;
-  const ip = param.suffix !== "leadId";
-  const prefix = { full: "20261216103045", short: "261216103045", date: "20261216", none: "" }[format];
-  const example = prefix + (ip ? "19216828108".padStart(12, "0").slice(-digits) : "12345");
-  return (
-    <div style={{ flex: "1 1 280px", display: "grid", gap: 6 }}>
-      <select className="input" aria-label="접수 시각 형식" value={format}
-        onChange={(e) => patch({ timeFormat: e.target.value as OutboundWebhookParam["timeFormat"] })}>
-        <option value="full">접수 일시 · YYYYMMDDhhmmss (한국 시간)</option>
-        <option value="short">접수 일시 · YYMMDDhhmmss (한국 시간)</option>
-        <option value="date">접수 날짜 · YYYYMMDD (한국 시간)</option>
-        <option value="none">접수 시각 제외</option>
-      </select>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <select className="input" aria-label="키 뒷부분" style={{ flex: "1 1 130px" }} value={param.suffix ?? "ip"}
-          onChange={(e) => patch({ suffix: e.target.value as OutboundWebhookParam["suffix"] })}>
-          <option value="ip">접속 IP 끝 숫자</option>
-          <option value="leadId">리드 번호</option>
-        </select>
-        {ip && <select className="input" aria-label="IP 자릿수" style={{ flex: "1 1 90px" }} value={digits}
-          onChange={(e) => patch({ ipDigits: Number(e.target.value) })}>
-          {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}자리</option>)}
-        </select>}
-      </div>
-      <small>예시 <code>{example}</code> {ip ? `(${example.length}자리)` : "(리드 번호에 따라 길이 변동)"}</small>
-      {ip && <small className="dash-sub">IP에서 숫자만 남기고 부족한 앞자리는 0으로 채웁니다. 같은 시각에 IP 끝자리가 같으면 키가 겹칠 수 있습니다.</small>}
-    </div>
-  );
 }
