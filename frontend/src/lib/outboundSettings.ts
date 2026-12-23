@@ -7,6 +7,8 @@ export interface OutboundSettings {
   enabled: boolean;
   mode: "SINGLE" | "ROUND_ROBIN";
   single: OutboundEndpoint;
+  dailyLimit: number | null;
+  monthlyLimit: number | null;
   targets: OutboundTarget[];
   notifyComplete: boolean;
 }
@@ -16,6 +18,8 @@ export function readOutbound(settings?: Record<string, unknown> | null): Outboun
     original: Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => key.startsWith("outbound"))),
     enabled: outboundEnabledForMode(settings),
     mode: settings?.outboundMode === "ROUND_ROBIN" ? "ROUND_ROBIN" : "SINGLE",
+    dailyLimit: (settings?.outboundWebhookDailyLimit as number | undefined) ?? null,
+    monthlyLimit: (settings?.outboundWebhookMonthlyLimit as number | undefined) ?? null,
     single: {
       url: (settings?.outboundWebhookUrl as string) || "",
       method: settings?.outboundWebhookMethod === "POST" ? "POST" : "GET",
@@ -38,6 +42,8 @@ export function writeOutbound(config: OutboundSettings, saved: OutboundSettings)
     return {
       ...original,
       outboundWebhookEnabled: enabled,
+      ...(config.dailyLimit === saved.dailyLimit ? {} : { outboundWebhookDailyLimit: config.dailyLimit }),
+      ...(config.monthlyLimit === saved.monthlyLimit ? {} : { outboundWebhookMonthlyLimit: config.monthlyLimit }),
       ...(saved.mode === "ROUND_ROBIN" ? { outboundMode: mode, outboundRoutingEnabled: false } : {}),
       ...(single === saved.single ? {} : {
         outboundWebhookUrl: single.url.trim(),
@@ -80,7 +86,11 @@ export function newTarget(existing: OutboundTarget[], seed?: OutboundEndpoint): 
 }
 
 export function validateOutbound(config: OutboundSettings): string | null {
-  if (!config.enabled || config.mode === "SINGLE") return null;
+  if (config.mode === "SINGLE") {
+    return [config.dailyLimit, config.monthlyLimit].some(n => n != null && (!Number.isInteger(n) || n < 1 || n > MAX_LIMIT))
+      ? "일일·월간 한도는 1~10억 사이 정수로 입력하거나 비워두세요." : null;
+  }
+  if (!config.enabled) return null;
   if (!config.targets.length) return "전송할 업체를 추가해주세요.";
   const names = new Set<string>();
   for (const [i, t] of config.targets.entries()) {
