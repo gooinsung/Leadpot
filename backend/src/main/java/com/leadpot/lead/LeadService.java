@@ -1017,6 +1017,7 @@ public class LeadService {
             return LeadResponse.from(lead);
         }
         com.leadpot.integration.OutboundWebhookService.Result r = outboundWebhookService.retry(form, lead);
+        if (r.blocked()) throw new InvalidSubmissionException(r.body());
         lead.setOutboundWebhookResult(r.success() ? "SUCCESS" : "FAILED", r.code(), r.body(), java.time.Instant.now());
         return LeadResponse.from(lead);
     }

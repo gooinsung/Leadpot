@@ -47,7 +47,7 @@ class OutboundKeyTest {
         User owner = mock(User.class);
         when(owner.getSubdomain()).thenReturn("example");
         when(users.findById(1L)).thenReturn(Optional.of(owner));
-        var service = new OutboundWebhookService(null, users);
+        var service = new OutboundWebhookService(null, users, null);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var bodies = new java.util.concurrent.CopyOnWriteArrayList<String>();
         server.createContext("/", ex -> {
