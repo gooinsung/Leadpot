@@ -28,8 +28,11 @@ import com.leadpot.lead.dto.InboxResponse;
 import com.leadpot.lead.dto.LeadExportRequest;
 import com.leadpot.lead.dto.LeadNoteResponse;
 import com.leadpot.lead.dto.LeadResponse;
+import com.leadpot.lead.dto.LeadTransferRequest;
 import com.leadpot.lead.dto.ManualLeadRequest;
 import com.leadpot.lead.dto.UtmFacet;
+
+import jakarta.validation.Valid;
 
 /** 리드 조회·관리 API (로그인 필요, 본인 리드폼의 리드만 K5). */
 @RestController
@@ -37,15 +40,17 @@ import com.leadpot.lead.dto.UtmFacet;
 public class LeadController {
 
     private final LeadService leadService;
+    private final LeadTransferService transferService;
     private final LeadExcelService excelService;
     private final LeadStatusOptionsService statusOptionsService;
     private final com.leadpot.form.FormService formService;
     private final com.leadpot.advertiser.AdvertiserLeadActivityService advertiserActivityService;
 
-    public LeadController(LeadService leadService, LeadExcelService excelService,
+    public LeadController(LeadService leadService, LeadTransferService transferService, LeadExcelService excelService,
             LeadStatusOptionsService statusOptionsService, com.leadpot.form.FormService formService,
             com.leadpot.advertiser.AdvertiserLeadActivityService advertiserActivityService) {
         this.leadService = leadService;
+        this.transferService = transferService;
         this.excelService = excelService;
         this.statusOptionsService = statusOptionsService;
         this.formService = formService;
@@ -110,6 +115,13 @@ public class LeadController {
     @GetMapping("/{id}")
     public LeadResponse getOne(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return leadService.getOne(userId(jwt), id);
+    }
+
+    /** 다른 리드폼으로 접수. 원본은 보존하고 받는 폼의 항목으로 새 리드를 만든다. */
+    @PostMapping("/{id}/transfer")
+    public ResponseEntity<LeadResponse> transfer(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+            @Valid @RequestBody LeadTransferRequest request) {
+        return ResponseEntity.status(201).body(transferService.transfer(userId(jwt), id, request));
     }
 
     /** 아웃바운드 웹훅(외부 API 전달) 재시도 — 그 자리에서 다시 호출하고 최신 결과를 담아 돌려준다. */
