@@ -70,8 +70,10 @@ public class OutboundWebhookService {
     });
 
     private final UserRepository users;
+    private final SingleOutboundQuota quota;
 
-    public OutboundWebhookService(OutboundWebhookResultWriter resultWriter, UserRepository users) {
+    public OutboundWebhookService(OutboundWebhookResultWriter resultWriter, UserRepository users, SingleOutboundQuota quota) {
+        this.quota = quota;
         this.users = users;
         this.resultWriter = resultWriter;
     }
@@ -82,7 +84,11 @@ public class OutboundWebhookService {
     }
 
     /** 단일 전송은 HTTP 2xx, 배분 전송은 업체별 성공 조건까지 확인한다. */
-    public record Result(boolean success, Integer code, String body) {
+    public record Result(boolean success, Integer code, String body, boolean blocked) {
+        public Result(boolean success, Integer code, String body) {
+            this(success, code, body, false);
+        }
+
         String status() {
             return success ? "SUCCESS" : "FAILED";
         }
@@ -102,7 +108,7 @@ public class OutboundWebhookService {
             Prepared params = prepare(form, lead);
             Long leadId = lead.getId();
             runAfterCommit(() -> {
-                Result r = call(url, method, params);
+                Result r = call(form, url, method, params, true);
                 if (!r.success()) {
                     log.warn("아웃바운드 웹훅 실패(lead={}, form={}): HTTP {} {}",
                             leadId, form.getId(), r.code(), cut(r.body(), 200));
@@ -125,7 +131,7 @@ public class OutboundWebhookService {
         String url = str(form.getSettingsConfig().get("outboundWebhookUrl"));
         String method = method(form);
         Prepared params = prepare(form, lead);
-        return call(url, method, params);
+        return call(form, url, method, params, false);
     }
 
     /** 일괄 전송 대기 표시 — 큐에 넣은 리드를 이 상태로 먼저 찍어 두면, 두 번 눌러도 '미전송' 조회에 다시 잡히지 않는다. */
@@ -159,7 +165,7 @@ public class OutboundWebhookService {
             for (Map.Entry<Long, Prepared> job : jobs) {
                 Result r;
                 try {
-                    r = call(url, method, job.getValue());
+                    r = call(form, url, method, job.getValue(), true);
                 } catch (RuntimeException e) {
                     r = new Result(false, null, e.toString());
                 }
@@ -432,13 +438,22 @@ public class OutboundWebhookService {
         return b.uri(URI.create(encoded.isEmpty() ? url : url + sep + encoded)).GET().build();
     }
 
-    private Result call(String url, String method, Prepared prepared) {
+    private Result call(Form form, String url, String method, Prepared prepared, boolean queued) {
         if (prepared.error() != null) return new Result(false, null, prepared.error());
         try {
             HttpRequest req = request(url, method, prepared.params());
-            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            boolean ok = res.statusCode() / 100 == 2;
-            return new Result(ok, res.statusCode(), cut(res.body(), MAX_RESPONSE_LEN));
+            // 대기 중 무제한에서 한도 적용으로 바뀐 경우에도 현재 설정을 확인한다.
+            var slot = queued || SingleOutboundQuota.configured(form.getSettingsConfig())
+                    ? quota.reserve(form.getId(), url) : new SingleOutboundQuota.Slot(null, null);
+            if (slot.blocked() != null) return new Result(false, null, slot.blocked(), true);
+            boolean delivered = false;
+            try {
+                HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+                delivered = res.statusCode() / 100 == 2;
+                return new Result(delivered, res.statusCode(), cut(res.body(), MAX_RESPONSE_LEN));
+            } finally {
+                if (!delivered && slot.day() != null) quota.release(form.getId(), slot.day());
+            }
         } catch (Exception e) {
             return new Result(false, null, e.getClass().getSimpleName() + ": " + e.getMessage());
         }

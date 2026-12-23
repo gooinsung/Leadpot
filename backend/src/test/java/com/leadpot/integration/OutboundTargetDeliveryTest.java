@@ -21,7 +21,7 @@ import com.leadpot.lead.Lead;
 import com.sun.net.httpserver.HttpServer;
 
 class OutboundTargetDeliveryTest {
-    private final OutboundWebhookService service = new OutboundWebhookService(null, null);
+    private final OutboundWebhookService service = new OutboundWebhookService(null, null, null);
     private final Form form = new Form(1L, "통합", FormType.BASIC);
     private final Lead lead = new Lead();
     private final List<String> requests = new CopyOnWriteArrayList<>();

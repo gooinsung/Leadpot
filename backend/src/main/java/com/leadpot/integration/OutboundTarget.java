@@ -42,6 +42,10 @@ public record OutboundTarget(String id, String name, boolean enabled, String url
     }
 
     public static void validate(Map<String, Object> settings) {
+        if (settings != null) {
+            limit(settings.get("outboundWebhookDailyLimit"));
+            limit(settings.get("outboundWebhookMonthlyLimit"));
+        }
         if (settings == null || settings.get("outboundMode") == null || "SINGLE".equals(settings.get("outboundMode"))) {
             return;
         }
@@ -138,7 +142,7 @@ public record OutboundTarget(String id, String name, boolean enabled, String url
         throw new InvalidSubmissionException("전송처의 사용 여부를 확인해주세요.");
     }
 
-    private static Integer limit(Object value) {
+    static Integer limit(Object value) {
         if (value == null) return null;
         if ((value instanceof Integer || value instanceof Long) && value instanceof Number n
                 && n.longValue() >= 1 && n.longValue() <= 1_000_000_000) return n.intValue();
