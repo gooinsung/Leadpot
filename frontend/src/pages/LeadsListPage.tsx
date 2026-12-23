@@ -895,6 +895,7 @@ export function LeadsListPage() {
         <LeadSidePanel
           key={detailId}
           leadId={detailId}
+          trashed={trashed}
           formName={form?.name || "리드"}
           variant="drawer"
           onClose={() => setDetailId(null)}

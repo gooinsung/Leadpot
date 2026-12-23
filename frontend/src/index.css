@@ -32,6 +32,7 @@
 @import "@leadpot/public-ui/src/styles/features/animation.css";
 @import "@leadpot/public-ui/src/styles/features/public.css";
 @import "./styles/features/leads.css";
+@import "./styles/features/leadTransfer.css";
 @import "./styles/features/advertiser.css";
 @import "./styles/features/folders.css";
 @import "./styles/features/ads.css";

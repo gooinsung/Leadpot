@@ -3,6 +3,7 @@ import { canRecoverPending, deliveryBlockReason, deliveryLabel, outboundEnabledF
 import { toast } from "../lib/toast";
 import { OutboundHistory, OutboundPicker } from "./OutboundLeadInfo";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { LeadTransferDialog } from "./LeadTransferDialog";
 import { Loading } from "./Loading";
 import {
   addLeadNote,
@@ -75,6 +76,7 @@ interface Props {
   onChanged?: (lead: Lead) => void;
   /** 폼별 뷰로 가는 링크 표시(통합 인박스에서만 의미 있음). */
   showFormLink?: boolean;
+  trashed?: boolean;
 }
 
 /**
@@ -89,6 +91,7 @@ export function LeadSidePanel({
   onClose,
   onChanged,
   showFormLink,
+  trashed = false,
 }: Props) {
   const { user } = useAuth();
   const [lead, setLead] = useState<Lead | null>(null);
@@ -127,6 +130,7 @@ export function LeadSidePanel({
   const selectedTarget = canPick ? targets.find(t => t.id === targetId) : undefined;
   // 답변 수정 — 입력칸은 이 리드의 리드폼 항목에서 만든다(선택형은 선택형 그대로).
   const [formBlocks, setFormBlocks] = useState<FormBlock[]>([]);
+  const [transferring, setTransferring] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
 
@@ -198,11 +202,11 @@ export function LeadSidePanel({
   // ESC 로 닫기 (pane 은 상시 표시라 서랍에서만 의미가 있지만 무해)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !transferring) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, transferring]);
 
   async function changeStatus(opt: LeadStatusOption) {
     if (!lead || opt.key === lead.statusKey || busy) return;
@@ -427,11 +431,31 @@ export function LeadSidePanel({
       <div className="ip-section-head">
         <div className="ip-section-label" style={{ marginTop: 0, marginBottom: 0 }}>답변</div>
         {!editing && (
-          <button className="btn btn-ghost btn-sm" onClick={startEdit} disabled={busy || formBlocks.length === 0}>
-            수정
-          </button>
+          <div className="ip-answer-actions">
+            {!trashed && (
+              <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+                onClick={() => setTransferring(true)}>
+                다른 리드폼으로 접수
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={startEdit} disabled={busy || formBlocks.length === 0}>
+              수정
+            </button>
+          </div>
         )}
       </div>
+      {transferring && !trashed && (
+        <LeadTransferDialog
+          lead={lead}
+          onClose={() => setTransferring(false)}
+          onSuccess={(created) => {
+            setTransferring(false);
+            toast.success(`다른 리드폼에 새 리드 #${created.id}로 접수했습니다.`);
+            listLeadNotes(lead.id).then(setNotes).catch(() => {});
+            onChanged?.(lead);
+          }}
+        />
+      )}
       {editing ? (
         <>
           <LeadAnswerFields
