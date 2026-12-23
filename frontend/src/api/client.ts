@@ -739,6 +739,17 @@ export interface ManualSystemValues {
   referer: string;
 }
 
+/** 답변 키는 받는 폼의 블록 ID다. 이름이 같은 질문도 별개로 연결한다. */
+export function transferLead(id: number, body: {
+  targetFormId: number;
+  targetUpdatedAt: string;
+  answers: Record<string, string>;
+  sourceIndices?: Record<string, number>;
+  sendOutbound: boolean;
+}): Promise<Lead> {
+  return request<Lead>(`/api/leads/${id}/transfer`, { method: "POST", body });
+}
+
 /** 수기 등록. 시스템 값이 없으면 기존 라벨→값 API를 그대로 쓴다. */
 export function createManualLead(formId: number, answers: Record<string, string>, systemValues: ManualSystemValues): Promise<Lead> {
   if (Object.values(systemValues).some((v) => v.trim())) {
