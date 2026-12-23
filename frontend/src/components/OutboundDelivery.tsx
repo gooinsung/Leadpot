@@ -219,7 +219,23 @@ export function OutboundDelivery({ formId, config, saved, onChange, ...fields }:
             </p>
           )}
           {!multi ? (
-            <OutboundMappingEditor {...fields} endpoint={single} onChange={change => patch({ single: { ...single, ...change } })} />
+            <>
+              <div className="outbound-limits">
+                {(["dailyLimit", "monthlyLimit"] as const).map(key => (
+                  <label key={key} className="field">
+                    <span className="field-label">{key === "dailyLimit" ? "일일 전송 한도" : "월간 전송 한도"} (건)</span>
+                    <input className="input" type="number" inputMode="numeric" min={1} max={MAX_LIMIT}
+                      value={config[key] ?? ""} placeholder="제한 없음"
+                      onChange={e => patch({ [key]: e.target.value ? Number(e.target.value) : null })} />
+                  </label>
+                ))}
+              </div>
+              <p className="dash-sub">
+                빈칸은 무제한입니다. 한도 설정 후 자동·일괄·예약·재전송 중 성공한 건만 합산합니다.
+                한도 중 하나라도 차면 리드는 저장하고 외부 전송만 멈춥니다. 한국 시간 매일 0시, 매월 1일 0시에 각각 초기화합니다.
+              </p>
+              <OutboundMappingEditor {...fields} endpoint={single} onChange={change => patch({ single: { ...single, ...change } })} />
+            </>
           ) : (
             <>
               <p className="dash-sub">

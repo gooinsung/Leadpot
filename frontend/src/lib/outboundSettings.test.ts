@@ -118,3 +118,22 @@ describe("외부 DB 업체별 전송 설정", () => {
     expect(validateOutbound(config)).toContain("URL");
   });
 });
+
+describe("단일 전송 한도", () => {
+  it("한도만 바꿀 때 기존 매핑을 유지하고 일·월 한도를 따로 해제한다", () => {
+    const saved = readOutbound(legacy);
+    const next = writeOutbound({ ...saved, dailyLimit: 7, monthlyLimit: 100 }, saved);
+    expect(next).toEqual({ ...legacy, outboundWebhookDailyLimit: 7, outboundWebhookMonthlyLimit: 100 });
+    const edited = readOutbound(next);
+    const dailyOnly = readOutbound(writeOutbound({ ...edited, monthlyLimit: null }, edited));
+    expect(dailyOnly.dailyLimit).toBe(7);
+    expect(dailyOnly.monthlyLimit).toBeNull();
+    expect(validateOutbound(dailyOnly)).toBeNull();
+    expect(validateOutbound(saved)).toBeNull();
+  });
+
+  it.each([0, -1, 2.5, 1_000_000_001])("잘못된 한도 %s를 거부한다", n => {
+    expect(validateOutbound({ ...readOutbound(legacy), dailyLimit: n })).toBeTruthy();
+    expect(validateOutbound({ ...readOutbound(legacy), monthlyLimit: n })).toBeTruthy();
+  });
+});
