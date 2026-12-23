@@ -84,6 +84,19 @@ public class LeadService {
         this.adAutomationTrigger = adAutomationTrigger;
     }
 
+    /** 외부 DB 전송만 요청한다. 다른 폼 접수에서는 마케터가 전송을 선택한 경우에만 호출한다. */
+    void dispatchOutbound(Form form, Lead lead) {
+        if (OutboundTarget.active(form)) {
+            try {
+                lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), null);
+            } catch (RuntimeException ex) {
+                lead.setOutboundWebhookResult("HELD", null, "순차 분배 설정을 확인해주세요.", Instant.now());
+            }
+        } else {
+            outboundWebhookService.dispatchOnLead(form, lead);
+        }
+    }
+
     /** 방문자 정보(요청 헤더에서 추출한 값). */
     public record Visitor(String ip, String userAgent, String referer, String language) {
     }
@@ -109,7 +122,7 @@ public class LeadService {
             checkIpBlocked(form, visitor);
         }
         validate(form, req);
-        checkDuplicates(form, req, visitor);
+        checkDuplicates(form, req.answersOrEmpty(), visitor.ip());
         // 휴대폰 본인인증(V48) — 인증을 켠 폼은 통과 토큰이 있어야 받는다. 화면이 아니라 여기가 최종 관문이다.
         // 웹훅 등 외부 유입은 방문자가 우리 폼을 거치지 않으므로 인증 대상이 아니다.
         boolean phoneVerified = !external
@@ -141,15 +154,7 @@ public class LeadService {
         // 리드 접수 훅 — 커밋 후 비동기로 텔레그램/구글시트 알림(best-effort). 접수를 방해하지 않는다.
         notificationService.notifyNewLead(form, lead, () -> isLikelyDuplicate(form, req));
         // 아웃바운드 웹훅(외부 API 전달) — 연동이 꺼져 있으면 내부에서 조용히 아무 일도 하지 않는다.
-        if (OutboundTarget.active(form)) {
-            try {
-                lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), null);
-            } catch (RuntimeException ex) {
-                lead.setOutboundWebhookResult("HELD", null, "순차 분배 설정을 확인해주세요.", Instant.now());
-            }
-        } else {
-            outboundWebhookService.dispatchOnLead(form, lead);
-        }
+        dispatchOutbound(form, lead);
         // 광고 자동화(V49, docs/AD-AUTOMATION-PLAN.md) — 커밋 후 별도 스레드에서 규칙 확인만 예약한다.
         // 편의 기능이라 접수와 철저히 무관해야 한다: 여기서는 DB 조회·매체 호출을 하지 않고, 무슨 일이 있어도
         // 접수를 실패시키지 않는다(트리거 내부도 예외를 삼키지만 한 번 더 감싼다).
@@ -1695,9 +1700,7 @@ public class LeadService {
     }
 
     /** 중복 제출 방지(K3): 항목별 중복 불허(기간 내) + 리드폼 레벨 동일 IP 접수 불허. */
-    private void checkDuplicates(Form form, LeadSubmitRequest req, Visitor visitor) {
-        List<Map<String, Object>> answers = req.answersOrEmpty();
-
+    void checkDuplicates(Form form, List<Map<String, Object>> answers, String ip) {
         // 1) 항목별 중복 검사 — options.allowDuplicate == false 인 FIELD
         form.getBlocks().stream()
                 .filter(b -> "FIELD".equals(b.getBlockType().name()) && b.getOptions() != null
@@ -1720,9 +1723,9 @@ public class LeadService {
         // 2) 동일 IP 접수 불허 — settingsConfig.allowSameIp == false
         Map<String, Object> settings = form.getSettingsConfig();
         if (settings != null && Boolean.FALSE.equals(settings.get("allowSameIp"))
-                && visitor.ip() != null && !visitor.ip().isBlank()) {
+                && ip != null && !ip.isBlank()) {
             Instant after = windowStart(days(settings.get("ipDedupDays")));
-            if (leadRepository.existsByFormIdAndSubmitterIpAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(form.getId(), visitor.ip(), after)) {
+            if (leadRepository.existsByFormIdAndSubmitterIpAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(form.getId(), ip, after)) {
                 throw new InvalidSubmissionException("이미 접수된 요청입니다. (동일 IP에서 중복 제출)");
             }
         }
@@ -1762,7 +1765,7 @@ public class LeadService {
             java.util.regex.Pattern.compile("^-?\\d+(\\.\\d+)?$");
 
     /** 유형별 형식 검증(이메일/전화/숫자). 값이 비어 있으면 통과(필수 검증은 별도). */
-    private void checkFormat(String fieldType, String value, String label) {
+    static void checkFormat(String fieldType, String value, String label) {
         String v = value == null ? "" : value.trim();
         if (v.isEmpty()) return;
         String type = fieldType == null ? "" : fieldType;
