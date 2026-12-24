@@ -494,7 +494,7 @@ export interface Lead {
   outboundWebhookCode: number | null;
   outboundWebhookResponse: string | null;
   outboundWebhookSentAt: string | null;
-  /** 전달 실패를 '확인처리'한 시각(V50). null = 안 함. 확인처리된 실패는 '전달 실패' 보기에서 빠진다. */
+  /** 전달 실패·분배 보류의 확인 시각. null이면 미확인. */
   outboundWebhookAckedAt: string | null;
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
@@ -552,7 +552,7 @@ export interface InboxItem {
   seenAt: string | null;
   /** 외부 API 전달(V40) 최신 결과 — SUCCESS | FAILED | null(전달한 적 없음). */
   outboundWebhookStatus: OutboundStatus | null;
-  /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
+  /** 전달 실패·분배 보류의 확인 시각. null이면 미확인. */
   outboundWebhookAckedAt: string | null;
   /** 성공을 수동으로 미확인 표시한 시각. */
   outboundWebhookReviewAt: string | null;
@@ -564,7 +564,7 @@ export interface InboxCounts {
   all: number;
   unseen: number;
   today: number;
-  /** 확인할 전달 실패 및 수동 미확인 성공 건수. */
+  /** 확인할 전달 실패·보류, 수신 미확정 및 수동 미확인 성공 건수. */
   outboundFailed: number;
   byForm: { formId: number; formName: string; count: number }[];
   /**
@@ -602,7 +602,7 @@ export interface InboxFilter {
   unseen?: boolean;
   /** '오늘' 보기 — from/to 기간 안에서 오늘 접수분만. */
   today?: boolean;
-  /** '전달 실패·미확인' 보기 — 미처리 실패, 수신 확인 필요, 직접 미확인으로 표시한 성공을 포함한다. */
+  /** '전달 실패·미확인' 보기 — 미처리 실패·보류, 수신 확인 필요, 직접 미확인으로 표시한 성공을 포함한다. */
   outboundFailed?: boolean;
   outboundTargetId?: string;
   outboundHeld?: boolean;
@@ -1016,8 +1016,8 @@ export function retryOutboundWebhook(id: number, targetId?: string): Promise<Lea
 }
 
 /**
- * 외부 API 전달 실패 확인처리(ack=true) / 취소(ack=false). 확인처리하면 인박스 '전달 실패' 보기에서 빠진다.
- * 결과(실패·응답값)는 그대로 남고, 다시 전송해 새 결과가 생기면 확인처리가 풀린다.
+ * 외부 API 전달 실패·보류 확인처리(ack=true) / 취소(ack=false). 확인처리하면 인박스 '전달 실패·미확인' 보기에서 빠진다.
+ * 결과(실패·보류 사유·응답값)는 그대로 남고, 다시 전송해 새 결과가 생기면 확인처리가 풀린다.
  */
 export function ackOutboundWebhook(id: number, ack: boolean): Promise<Lead> {
   return request<Lead>(`/api/leads/${id}/webhook-out/ack`, { method: ack ? "POST" : "DELETE" });
