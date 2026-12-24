@@ -259,9 +259,6 @@ public class LeadService {
     private static final int INBOX_MAX_SIZE = 100;
 
     /** {@link #inbox(Long, String, String, Long, String, String, String, String, String, boolean, boolean, Integer, Integer)} — '오늘' 보기 없이. */
-    /** 외부 API 전달(아웃바운드 웹훅, V40) 최신 결과가 실패. {@code OutboundWebhookService.Result#status} 와 같은 값. */
-    static final String OUTBOUND_FAILED = "FAILED";
-
     @Transactional(readOnly = true)
     public InboxResponse inbox(Long ownerId, String status, String q, Long formId, String category,
             String from, String to, String utmKey, String utmValue,
@@ -298,7 +295,7 @@ public class LeadService {
     }
 
     /**
-     * outboundFailed 필터와 집계에는 미처리 실패 및 마케터가 미확인으로 표시한 성공을 포함한다.
+     * outboundFailed 필터와 집계에는 미처리 실패·보류, 수신 미확정 및 마케터가 미확인으로 표시한 성공을 포함한다.
      */
     @Transactional(readOnly = true)
     public InboxResponse inbox(Long ownerId, String status, String q, Long formId, String category,
@@ -1022,17 +1019,16 @@ public class LeadService {
         return LeadResponse.from(lead);
     }
 
-    /**
-     * 외부 API 전달 실패 확인처리 / 취소(본인 리드폼만, 2026-12-01 사용자 지시) — 확인처리하면 인박스
-     * '전달 실패' 보기·숫자에서 빠진다. 결과 자체는 그대로 둔다. 최신 결과가 실패가 아니면 400.
-     */
+    /** 전달 실패·보류 확인 여부만 변경한다. 재전송과 동시에 처리되면 최신 상태를 검사한다. */
     @Transactional
     public LeadResponse ackOutboundWebhook(Long ownerId, Long leadId, boolean ack) {
-        Lead lead = requireOwnedLead(ownerId, leadId);
-        if (!OUTBOUND_FAILED.equals(lead.getOutboundWebhookStatus())) {
-            throw new com.leadpot.common.error.InvalidSubmissionException("전달 실패한 DB만 확인처리할 수 있습니다.");
+        Lead lead = lockOwnedLead(ownerId, leadId);
+        if (!lead.canAcknowledgeOutbound()) {
+            throw new InvalidSubmissionException("전달 실패 또는 분배 보류 건만 확인 처리할 수 있습니다.");
         }
-        lead.setOutboundWebhookAckedAt(ack ? java.time.Instant.now() : null);
+        if (ack != (lead.getOutboundWebhookAckedAt() != null)) {
+            lead.setOutboundWebhookAckedAt(ack ? Instant.now() : null);
+        }
         return LeadResponse.from(lead);
     }
 

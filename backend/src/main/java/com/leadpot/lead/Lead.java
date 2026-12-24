@@ -151,8 +151,8 @@ public class Lead {
     private Instant outboundWebhookSentAt;
 
     /**
-     * 전달 실패를 마케터가 '확인처리'한 시각(V50). null = 확인처리 안 함.
-     * 확인처리된 실패는 인박스 '전달 실패' 보기에서 빠진다. 새 전달 결과가 기록되면 null 로 되돌아간다.
+     * 전달 실패·보류를 마케터가 '확인처리'한 시각(V50). null = 확인처리 안 함.
+     * 확인처리된 실패·보류는 인박스 '전달 실패·미확인' 보기에서 빠진다. 새 전달 결과가 기록되면 null 로 되돌아간다.
      */
     @Column(name = "outbound_webhook_acked_at")
     private Instant outboundWebhookAckedAt;
@@ -494,7 +494,7 @@ public class Lead {
         return outboundWebhookAckedAt;
     }
 
-    /** 전달 실패 확인처리(at) / 취소(null). */
+    /** 전달 실패·보류 확인처리(at) / 취소(null). */
     public void setOutboundWebhookAckedAt(Instant at) {
         this.outboundWebhookAckedAt = at;
     }
@@ -507,9 +507,13 @@ public class Lead {
         this.outboundWebhookReviewAt = at;
     }
 
-    /** 아직 확인하지 않은 실패와 직접 미확인으로 표시한 성공만 모은다. */
+    boolean canAcknowledgeOutbound() {
+        return "FAILED".equals(outboundWebhookStatus) || "HELD".equals(outboundWebhookStatus);
+    }
+
+    /** 수신 미확정 건은 업체 확인 절차로만 처리한다. */
     public boolean needsOutboundReview() {
-        return "UNKNOWN".equals(outboundWebhookStatus) || ("FAILED".equals(outboundWebhookStatus) && outboundWebhookAckedAt == null)
+        return "UNKNOWN".equals(outboundWebhookStatus) || (canAcknowledgeOutbound() && outboundWebhookAckedAt == null)
                 || ("SUCCESS".equals(outboundWebhookStatus) && outboundWebhookReviewAt != null);
     }
 }

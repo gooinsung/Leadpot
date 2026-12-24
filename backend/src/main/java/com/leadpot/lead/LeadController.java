@@ -160,13 +160,13 @@ public class LeadController {
         return leadService.reviewOutboundWebhook(userId(jwt), id, false);
     }
 
-    /** 외부 API 전달 실패 확인처리 — 인박스 '전달 실패' 보기에서 뺀다(결과는 그대로). */
+    /** 외부 API 전달 실패·보류 확인처리 — 인박스 '전달 실패·미확인' 보기에서 뺀다(결과는 그대로). */
     @PostMapping("/{id}/webhook-out/ack")
     public LeadResponse ackOutboundWebhook(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return leadService.ackOutboundWebhook(userId(jwt), id, true);
     }
 
-    /** 외부 API 전달 실패 확인처리 취소 — 다시 '전달 실패' 보기에 보인다. */
+    /** 외부 API 전달 실패·보류 확인처리 취소 — 다시 '전달 실패·미확인' 보기에 보인다. */
     @DeleteMapping("/{id}/webhook-out/ack")
     public LeadResponse unackOutboundWebhook(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return leadService.ackOutboundWebhook(userId(jwt), id, false);
