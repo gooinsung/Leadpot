@@ -57,7 +57,7 @@ export function OutboundPicker({ formId, targets, value, onChange, busy }: Filte
   );
 }
 
-type Delivery = Pick<InboxItem, "outboundTargetName" | "outboundWebhookStatus">;
+type Delivery = Pick<InboxItem, "outboundTargetName" | "outboundWebhookStatus" | "outboundWebhookAckedAt">;
 
 export function OutboundLabel({ lead }: { lead: Delivery }) {
   const { outboundTargetName: name, outboundWebhookStatus: status } = lead;
@@ -65,7 +65,10 @@ export function OutboundLabel({ lead }: { lead: Delivery }) {
   return (
     <span className="outbound-label" data-status={status}>
       <span title={name ?? undefined}>{name || "미배정"}</span>
-      <span>{deliveryLabel(status)}</span>
+      <span>
+        {deliveryLabel(status)}
+        {(status === "HELD" || status === "FAILED") && (lead.outboundWebhookAckedAt ? " · 확인" : " · 미확인")}
+      </span>
     </span>
   );
 }
