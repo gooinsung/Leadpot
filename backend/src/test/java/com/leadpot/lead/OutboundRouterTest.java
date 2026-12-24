@@ -245,4 +245,62 @@ class OutboundRouterTest {
         assertThat(row.total).isEqualTo(2);
         assertThat(row.stats(targets.getFirst(), today.plusDays(1)).state()).isEqualTo("TOTAL");
     }
+
+    @Test
+    void fillFirstUsesRemainingDailyAndTotalCapacityInOrder() {
+        var cfg = new java.util.HashMap<>(settings(true));
+        cfg.put("outboundTargets", List.of(
+                Map.of("id", a, "name", "A", "method", "POST", "url", "https://a.test", "dailyLimit", 7),
+                Map.of("id", b, "name", "B", "method", "POST", "url", "https://b.test", "totalLimit", 3)));
+        var f = form(cfg);
+        var oldHash = OutboundTarget.routingHash(f);
+        var initial = claim(f, lead(f));
+        router.finish(initial.lead().getId(), initial.attemptId(), OK);
+        assertThat(router.progress(OWNER, f.getId()).nextId()).isEqualTo(b);
+        cfg = new java.util.HashMap<>(cfg);
+        cfg.put("outboundStrategy", "FILL_FIRST");
+        editor.update(OWNER, f.getId(), edit(cfg));
+        assertThat(OutboundTarget.routingHash(f)).isNotEqualTo(oldHash);
+        for (String expected : List.of(a, a, a, a, a, a, b, b, b)) {
+            assertThat(router.progress(OWNER, f.getId()).nextId()).isEqualTo(expected);
+            var job = claim(f, lead(f));
+            assertThat(job.target().id()).isEqualTo(expected);
+            router.finish(job.lead().getId(), job.attemptId(), OK);
+        }
+        var excess = lead(f);
+        assertThat(claim(f, excess)).isNull();
+        assertThat(excess.getOutboundWebhookStatus()).isEqualTo("HELD");
+    }
+
+    @Test
+    void fillFirstWaitsForLastSlotAndReusesFailedCapacity() {
+        var cfg = new java.util.HashMap<>(settings(true));
+        cfg.put("outboundStrategy", "FILL_FIRST");
+        var f = form(cfg);
+        var first = claim(f, lead(f));
+        var queued = lead(f);
+        assertThat(claim(f, queued)).isNull();
+        assertThat(queued.routeAt()).isNotNull();
+        assertThat(router.progress(OWNER, f.getId()).nextId()).isNull();
+        router.finish(first.lead().getId(), first.attemptId(), new Result(false, 400, "거절"));
+        var retry = router.claim(queued.getId());
+        assertThat(retry.target().id()).isEqualTo(a);
+        router.finish(queued.getId(), retry.attemptId(), UNKNOWN);
+        var held = lead(f);
+        assertThat(claim(f, held)).isNull();
+        assertThat(held.getOutboundWebhookStatus()).isEqualTo("HELD");
+        router.resolve(OWNER, queued.getId(), true);
+        assertThat(claim(f, lead(f)).target().id()).isEqualTo(b);
+    }
+
+    @Test
+    void legacyHashMatchesExplicitRoundRobinAndInvalidStrategyIsRejected() {
+        var cfg = new java.util.HashMap<>(settings(true));
+        var f = form(cfg);
+        var oldHash = OutboundTarget.routingHash(f);
+        cfg.put("outboundStrategy", "ROUND_ROBIN");
+        assertThat(OutboundTarget.routingHash(f)).isEqualTo(oldHash);
+        cfg.put("outboundStrategy", "OTHER");
+        assertThatThrownBy(() -> OutboundTarget.validate(cfg)).isInstanceOf(InvalidSubmissionException.class);
+    }
 }

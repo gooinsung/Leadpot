@@ -81,7 +81,8 @@ public class OutboundRouter {
         return map;
     }
 
-    static OutboundProgress snapshot(List<OutboundTarget> targets, Map<String, OutboundBalance> map, LocalDate day) {
+    private static OutboundProgress snapshot(Form form, List<OutboundTarget> targets, Map<String, OutboundBalance> map, LocalDate day) {
+        boolean fillFirst = OutboundTarget.fillFirst(form);
         int start = 0;
         long last = 0;
         var rows = new java.util.ArrayList<OutboundProgress.Stats>();
@@ -89,7 +90,7 @@ public class OutboundRouter {
             var b = map.get(t.id());
             if (b == null) b = new OutboundBalance(null, t.id(), day);
             rows.add(b.stats(t, day));
-            if (day.equals(b.day) && b.lastTurn > last) {
+            if (!fillFirst && day.equals(b.day) && b.lastTurn > last) {
                 last = b.lastTurn;
                 start = rows.size();
             }
@@ -97,6 +98,7 @@ public class OutboundRouter {
         String next = null;
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get((start + i) % rows.size());
+            if (fillFirst && "BUSY".equals(row.state())) break;
             if ("ACTIVE".equals(row.state())) {
                 next = row.id();
                 break;
@@ -108,7 +110,7 @@ public class OutboundRouter {
     @Transactional(readOnly = true)
     public OutboundProgress progress(Long ownerId, Long formId) {
         var form = forms.findByIdAndOwnerId(formId, ownerId).orElseThrow(OutboundRouter::missing);
-        var progress = snapshot(OutboundTarget.read(form), load(formId), LocalDate.now(KST));
+        var progress = snapshot(form, OutboundTarget.read(form), load(formId), LocalDate.now(KST));
         return OutboundTarget.active(form) ? progress : new OutboundProgress(progress.day(), null, progress.targets());
     }
 
@@ -124,7 +126,7 @@ public class OutboundRouter {
             throw new InvalidSubmissionException("이전 날짜에 마감되어 재개 대기 중인 업체만 재개할 수 있습니다.");
         }
         b.pausedOn = null;
-        return snapshot(targets, map, day);
+        return snapshot(form, targets, map, day);
     }
 
     public record History(Long id, String targetId, String targetName, String status,
@@ -158,9 +160,17 @@ public class OutboundRouter {
         }
         List<OutboundTarget> targets = OutboundTarget.read(form);
         var map = load(form.getId());
-        var progress = snapshot(targets, map, day);
+        var progress = snapshot(form, targets, map, day);
         String pinned = l.getOutboundTargetId() == null ? l.requestedId() : l.getOutboundTargetId();
         String id = pinned == null ? progress.nextId() : pinned;
+        if (id == null && OutboundTarget.fillFirst(form)) {
+            // 마지막 자리를 선점한 요청의 결과가 나기 전에 다음 업체로 넘어가지 않는다.
+            for (var row : progress.targets()) {
+                if (!"BUSY".equals(row.state())) continue;
+                if (attempts.existsByFormIdAndTargetIdAndStatus(form.getId(), row.id(), "PENDING")) return null;
+                return hold(l, row.name() + " 업체의 수신 여부 확인이 필요해 보류했습니다.");
+            }
+        }
         if (id == null || progress.targets().stream().noneMatch(t -> t.id().equals(id) && "ACTIVE".equals(t.state()))) {
             return hold(l, "전송 가능한 업체가 없거나 한도가 마감되어 보류했습니다.");
         }
@@ -228,7 +238,7 @@ public class OutboundRouter {
         var targets = OutboundTarget.read(form);
         var t = targets.stream().filter(x -> x.id().equals(a.targetId)).findFirst().orElse(null);
         if (b.settle(t, date(a.startedAt), success)) {
-            var progress = snapshot(targets, map, b.day);
+            var progress = snapshot(form, targets, map, b.day);
             boolean allClosed = progress.targets().stream().filter(x -> !"DISABLED".equals(x.state()))
                     .allMatch(x -> "DAILY".equals(x.state()) || "TOTAL".equals(x.state()));
             notifier.completed(form, t, progress, allClosed);

@@ -32,6 +32,10 @@ public record OutboundTarget(String id, String name, boolean enabled, String url
         return form.getSettingsConfig() != null && "ROUND_ROBIN".equals(form.getSettingsConfig().get("outboundMode"));
     }
 
+    public static boolean fillFirst(Form form) {
+        return routing(form) && "FILL_FIRST".equals(form.getSettingsConfig().get("outboundStrategy"));
+    }
+
     public static boolean active(Form form) {
         return routing(form) && Boolean.TRUE.equals(form.getSettingsConfig().get("outboundRoutingEnabled"));
     }
@@ -66,10 +70,16 @@ public record OutboundTarget(String id, String name, boolean enabled, String url
     public static String routingHash(Form form) {
         var destinations = read(form).stream()
                 .map(t -> List.of(t.id(), t.enabled(), t.url(), t.method(), t.params())).toList();
-        return WebhookTokens.hash(JSON.writeValueAsString(destinations));
+        // 기존 교대 전송 예약의 해시는 그대로 유지한다.
+        String json = JSON.writeValueAsString(destinations);
+        return WebhookTokens.hash(fillFirst(form) ? "FILL_FIRST:" + json : json);
     }
 
     private static List<OutboundTarget> parse(Map<String, Object> settings) {
+        Object strategy = settings.get("outboundStrategy");
+        if (strategy != null && !"ROUND_ROBIN".equals(strategy) && !"FILL_FIRST".equals(strategy)) {
+            throw new InvalidSubmissionException("업체 전송 순서를 확인해주세요.");
+        }
         boolean active = flag(settings, "outboundRoutingEnabled", false);
         flag(settings, "outboundNotifyComplete", true);
         Object raw = settings.get("outboundTargets");
