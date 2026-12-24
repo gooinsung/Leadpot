@@ -6,6 +6,7 @@ export interface OutboundSettings {
   original: Record<string, unknown>;
   enabled: boolean;
   mode: "SINGLE" | "ROUND_ROBIN";
+  strategy: "ROUND_ROBIN" | "FILL_FIRST";
   single: OutboundEndpoint;
   dailyLimit: number | null;
   monthlyLimit: number | null;
@@ -18,6 +19,7 @@ export function readOutbound(settings?: Record<string, unknown> | null): Outboun
     original: Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => key.startsWith("outbound"))),
     enabled: outboundEnabledForMode(settings),
     mode: settings?.outboundMode === "ROUND_ROBIN" ? "ROUND_ROBIN" : "SINGLE",
+    strategy: settings?.outboundStrategy === "FILL_FIRST" ? "FILL_FIRST" : "ROUND_ROBIN",
     dailyLimit: (settings?.outboundWebhookDailyLimit as number | undefined) ?? null,
     monthlyLimit: (settings?.outboundWebhookMonthlyLimit as number | undefined) ?? null,
     single: {
@@ -59,6 +61,7 @@ export function writeOutbound(config: OutboundSettings, saved: OutboundSettings)
   return {
     ...result,
     outboundMode: mode,
+    ...(config.strategy === saved.strategy ? {} : { outboundStrategy: config.strategy }),
     outboundTargets: targets.map(t => ({
       ...t, name: t.name.trim(), url: t.url.trim(),
       params: t.params.filter(p => p.name.trim()).map(p => ({ ...p, name: p.name.trim() })),

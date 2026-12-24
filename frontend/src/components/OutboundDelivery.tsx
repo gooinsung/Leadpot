@@ -177,6 +177,17 @@ export function OutboundDelivery({ formId, config, saved, onChange, ...fields }:
   const { enabled, targets, mode, single } = config;
   const multi = mode === "ROUND_ROBIN";
   const selected = targets.find(t => t.id === selectedId) ?? targets[0];
+  const fillFirst = config.strategy === "FILL_FIRST";
+  const selectedIndex = targets.indexOf(selected);
+  function moveSelected(offset: -1 | 1) {
+    const next = selectedIndex + offset;
+    if (selectedIndex < 0 || next < 0 || next >= targets.length) return;
+    const ordered = [...targets];
+    ordered.splice(selectedIndex, 1);
+    ordered.splice(next, 0, selected);
+    setSelectedId(selected.id);
+    patch({ targets: ordered });
+  }
   const dirty = JSON.stringify(config) !== JSON.stringify(saved);
   const patch = (change: Partial<OutboundSettings>) => onChange({ ...config, ...change });
   function switchMode(next: OutboundSettings["mode"]) {
@@ -208,14 +219,14 @@ export function OutboundDelivery({ formId, config, saved, onChange, ...fields }:
             <span className="field-label">업체 배정 방식</span>
             <select className="input" value={mode} onChange={e => switchMode(e.target.value as OutboundSettings["mode"])}>
               <option value="SINGLE">단일 업체 전송</option>
-              <option value="ROUND_ROBIN">업체별 한도 적용 · 순차 교대 전송</option>
+              <option value="ROUND_ROBIN">여러 업체 전송 · 업체별 한도 적용</option>
             </select>
           </label>
           {mode !== saved.mode && (
             <p className="dash-sub">
               {multi
-                ? "저장하면 단일 전송이 중지되고 업체별로 교대 전송합니다. 기존 단일 설정은 유지됩니다."
-                : "저장하면 교대 전송이 중지되고 아래 단일 URL로만 보냅니다. 기존 업체별 설정은 유지됩니다."}
+                ? "저장하면 단일 전송이 중지되고 여러 업체에 배정합니다. 기존 단일 설정은 유지됩니다."
+                : "저장하면 여러 업체 전송이 중지되고 아래 단일 URL로만 보냅니다. 기존 업체별 설정은 유지됩니다."}
             </p>
           )}
           {!multi ? (
@@ -238,10 +249,24 @@ export function OutboundDelivery({ formId, config, saved, onChange, ...fields }:
             </>
           ) : (
             <>
+              <label className="field">
+                <span className="field-label">업체 전송 순서</span>
+                <select className="input" value={config.strategy}
+                  onChange={e => patch({ strategy: e.target.value as OutboundSettings["strategy"] })}>
+                  <option value="ROUND_ROBIN">번갈아 전송</option>
+                  <option value="FILL_FIRST">앞 업체 한도부터 채우기</option>
+                </select>
+              </label>
               <p className="dash-sub">
-                리드 한 건을 한 업체에만 보냅니다. 등록 순서대로 번갈아 보내고 한도가 찬 업체는 건너뜁니다.
-                모두 마감되면 새 리드는 리드팟에 보류됩니다.
+                {fillFirst
+                  ? "목록의 첫 업체부터 한도를 채운 뒤 다음 업체로 넘어갑니다. 예를 들어 A 3건, B 2건이면 A → A → A → B → B 순서입니다. 마지막 건의 수신 확인이 필요하면 새 리드는 보류됩니다."
+                  : "한 건씩 번갈아 보냅니다. 예를 들어 A 3건, B 2건이면 A → B → A → B → A 순서입니다."}
+                {" "}사용하지 않거나 마감된 업체는 건너뛰고, 모두 마감되면 새 리드는 리드팟에 보류됩니다.
               </p>
+              {saved.mode === "ROUND_ROBIN" && (config.strategy !== saved.strategy ||
+                targets.some((t, i) => t.id !== saved.targets[i]?.id)) && (
+                <p className="outbound-notice">전송 방식이나 업체 순서를 바꿔 저장하면 기존 예약·대기 건은 전송 시점에 보류됩니다. 기존 성공 건수는 유지됩니다.</p>
+              )}
               <p className="outbound-notice">
                 고객이 동의한 업체와 항목만 연결하세요. 광고주 포털의 리드 열람 권한은 별도로 관리됩니다.
               </p>
@@ -270,6 +295,15 @@ export function OutboundDelivery({ formId, config, saved, onChange, ...fields }:
               </div>
               {selected && (
                 <div className="outbound-box" key={selected.id}>
+                  {fillFirst && targets.length > 1 && (
+                    <div className="outbound-row">
+                      <strong>전송 순위 {selectedIndex + 1} / {targets.length}</strong>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={selectedIndex === 0}
+                        onClick={() => moveSelected(-1)}>앞으로 이동</button>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={selectedIndex === targets.length - 1}
+                        onClick={() => moveSelected(1)}>뒤로 이동</button>
+                    </div>
+                  )}
                   <TargetDetails {...fields} target={selected} targets={targets}
                     patch={change => patch({ targets: targets.map(t => t.id === selected.id ? { ...t, ...change } : t) })} />
                   {targets.length > 1 && (

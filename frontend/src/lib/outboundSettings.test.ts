@@ -137,3 +137,23 @@ describe("단일 전송 한도", () => {
     expect(validateOutbound({ ...readOutbound(legacy), monthlyLimit: n })).toBeTruthy();
   });
 });
+
+describe("업체 전송 순서", () => {
+  it("기존 교대 설정을 그대로 읽고 우선순위를 바꿔도 업체 ID와 한도를 보존한다", () => {
+    const original = writeOutbound(example(), readOutbound(legacy));
+    expect(original).not.toHaveProperty("outboundStrategy");
+    const saved = readOutbound(original);
+    expect(saved.strategy).toBe("ROUND_ROBIN");
+    expect(writeOutbound(saved, saved)).toEqual(original);
+    const targets = [...saved.targets].reverse();
+    const ordered = readOutbound(writeOutbound({ ...saved, strategy: "FILL_FIRST", targets }, saved));
+    expect(ordered.strategy).toBe("FILL_FIRST");
+    expect(ordered.targets).toEqual(targets);
+    const single = readOutbound(writeOutbound({ ...ordered, mode: "SINGLE" }, ordered));
+    const restored = readOutbound(writeOutbound({ ...single, mode: "ROUND_ROBIN" }, single));
+    expect(restored.strategy).toBe("FILL_FIRST");
+    const alternating = readOutbound(writeOutbound({ ...restored, strategy: "ROUND_ROBIN" }, restored));
+    expect(alternating.strategy).toBe("ROUND_ROBIN");
+    expect(alternating.targets).toEqual(targets);
+  });
+});

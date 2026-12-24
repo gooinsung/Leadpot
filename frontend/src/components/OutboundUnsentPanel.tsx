@@ -39,7 +39,7 @@ export function OutboundUnsentPanel({ formId, multi = false }: { formId: number;
     if (
       !window.confirm(
         (multi
-          ? `미전송 DB ${count.toLocaleString()}건${range} 중 업체별 잔여 한도 안에서 교대로 전송합니다.\n`
+          ? `미전송 DB ${count.toLocaleString()}건${range} 중 업체별 잔여 한도 안에서 설정한 순서로 전송합니다.\n`
           : `미전송 DB ${count.toLocaleString()}건${range}을 지금 외부 URL 로 전송합니다.\n`) +
           "외부 업체로 실제 고객 정보가 넘어가며 되돌릴 수 없습니다. 계속할까요?",
       )
@@ -70,7 +70,7 @@ export function OutboundUnsentPanel({ formId, multi = false }: { formId: number;
       <span className="dash-sub" style={{ fontSize: 12 }}>
         연동을 켜기 전에 들어와 한 번도 전송되지 않은 DB를 지금 보냅니다. <b>저장된 설정</b> 기준으로 한 건씩
         전송하니, 설정을 바꿨다면 먼저 저장하세요.
-        {multi && " 교대 전송 시 업체별 한도를 적용합니다."}
+        {multi && " 설정한 전송 순서와 업체별 한도를 적용합니다."}
       </span>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="접수 시작일" style={{ maxWidth: 170 }} />
