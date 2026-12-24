@@ -38,9 +38,9 @@ public record InboxResponse(
             Instant createdAt,
             /** 마케터가 열어본 시각. null 이면 '미확인'(V32). 상태와 무관하다. */
             Instant seenAt,
-            /** 외부 API 전달(V40) 최신 결과 — SUCCESS | FAILED | null(전달한 적 없음). 목록의 '전달 실패' 표시용. */
+            /** 외부 API 전달 최신 결과와 분배 상태. */
             String outboundWebhookStatus,
-            /** 전달 실패 확인처리 시각(V50). 있으면 목록의 '전달 실패' 표시를 숨긴다. */
+            /** 전달 실패·분배 보류 확인 시각. */
             java.time.Instant outboundWebhookAckedAt,
             Instant outboundWebhookReviewAt,
             Instant outboundScheduledAt,
@@ -53,7 +53,7 @@ public record InboxResponse(
             long all,
             long unseen,
             long today,
-            /** 외부 전달 확인이 필요한 실패 및 수동 미확인 성공 건수. */
+            /** 외부 전달 확인이 필요한 실패·보류, 수신 미확정 및 수동 미확인 성공 건수. */
             long outboundFailed,
             List<FormCount> byForm,
             /** 분야별 리드 수(V35) — 분야 드롭다운 옵션. 분야가 새겨진 리드만, 많은 순. */

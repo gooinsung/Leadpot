@@ -1,6 +1,7 @@
 package com.leadpot.lead;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -102,6 +103,28 @@ class OutboundRoutingFlowTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.total").value(3))
                     .andExpect(jsonPath("$.items[0].outboundTargetName").value("B"));
+            String ack = "/api/leads/" + rows.get(10).getId() + "/webhook-out/ack";
+            String inbox = "/api/leads/inbox";
+            mvc.perform(get(inbox).header("Authorization", auth).param("outboundFailed", "true"))
+                    .andExpect(jsonPath("$.counts.outboundFailed").value(1))
+                    .andExpect(jsonPath("$.items[0].id").value(rows.get(10).getId()));
+            mvc.perform(post(ack).header("Authorization", other)).andExpect(status().isNotFound());
+            mvc.perform(post(ack).header("Authorization", auth)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outboundWebhookStatus").value("HELD"))
+                    .andExpect(jsonPath("$.outboundWebhookResponse").value(rows.get(10).getOutboundWebhookResponse()))
+                    .andExpect(jsonPath("$.outboundWebhookAckedAt").isNotEmpty());
+            mvc.perform(get(inbox).header("Authorization", auth).param("outboundFailed", "true"))
+                    .andExpect(jsonPath("$.total").value(0))
+                    .andExpect(jsonPath("$.counts.outboundFailed").value(0));
+            mvc.perform(get(inbox).header("Authorization", auth).param("outboundHeld", "true"))
+                    .andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.items[0].outboundWebhookAckedAt").isNotEmpty());
+            mvc.perform(delete(ack).header("Authorization", auth)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outboundWebhookAckedAt").doesNotExist());
+            mvc.perform(get(inbox).header("Authorization", auth).param("outboundFailed", "true"))
+                    .andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.counts.outboundFailed").value(1));
+            assertThat(received).containsExactlyInAnyOrderElementsOf(expected);
             String progress = "/api/forms/" + formId + "/outbound-progress";
             String history = "/api/leads/" + rows.get(1).getId() + "/webhook-out/history";
             mvc.perform(get(progress).header("Authorization", auth)).andExpect(status().isOk())

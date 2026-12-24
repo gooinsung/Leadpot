@@ -39,7 +39,7 @@ public record LeadResponse(
         Integer outboundWebhookCode,
         String outboundWebhookResponse,
         Instant outboundWebhookSentAt,
-        /** 전달 실패를 확인처리한 시각(V50). null = 안 함. 확인처리된 실패는 '전달 실패' 보기에서 빠진다. */
+        /** 전달 실패·분배 보류의 확인 시각. null이면 미확인. */
         Instant outboundWebhookAckedAt,
         Instant outboundWebhookReviewAt,
         Instant outboundScheduledAt,
