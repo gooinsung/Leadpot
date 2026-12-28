@@ -25,9 +25,10 @@ describe("외부 API 전달 · 순차 분배", () => {
     expect(routingTargets({ outboundMode: "ROUND_ROBIN", outboundTargets })).toEqual(outboundTargets);
   });
 
-  it("미전송과 보류 건의 분배, 기존 업체 실패 재시도를 허용한다", () => {
+  it("미전송과 보류 건의 분배, 기존 업체 성공·실패 재전송를 허용한다", () => {
     expect(deliveryBlockReason(lead(null), true)).toBe("");
     expect(deliveryBlockReason(lead("HELD"), true)).toBe("");
+    expect(deliveryBlockReason(lead("SUCCESS", "b"), true)).toBe("");
     expect(deliveryBlockReason(lead("FAILED", "b"), true)).toBe("");
   });
 
@@ -36,7 +37,7 @@ describe("외부 API 전달 · 순차 분배", () => {
       expect(deliveryBlockReason(item, false)).toBe("");
       expect(deliveryBlockReason(item, true)).not.toBe("");
     }
-    for (const item of [lead("HELD"), lead("FAILED", "b")]) {
+    for (const item of [lead("HELD"), lead("SUCCESS", "b"), lead("FAILED", "b")]) {
       expect(deliveryBlockReason(item, false)).not.toBe("");
     }
   });
@@ -51,8 +52,8 @@ describe("외부 API 전달 · 순차 분배", () => {
     expect(canRecoverPending({ ...pending, outboundWebhookStatus: "UNKNOWN" }, false)).toBe(false);
   });
 
-  it("대기·수신 미확정·분배 완료 리드의 일반 전송과 예약을 차단한다", () => {
-    for (const item of [lead("PENDING"), lead("PENDING", "a"), lead("UNKNOWN", "b"), lead("SUCCESS", "b")]) {
+  it("대기·수신 미확정 리드의 일반 전송과 예약을 차단한다", () => {
+    for (const item of [lead("PENDING"), lead("PENDING", "a"), lead("UNKNOWN", "b")]) {
       expect(deliveryBlockReason(item, true)).not.toBe("");
       expect(deliveryBlockReason(item, false)).not.toBe("");
     }

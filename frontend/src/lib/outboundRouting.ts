@@ -46,7 +46,6 @@ export function deliveryBlockReason(
   const status = lead.outboundWebhookStatus;
   if (status === "PENDING") return "전송 처리 중입니다.";
   if (status === "UNKNOWN") return "업체의 수신 여부를 먼저 확인해주세요.";
-  if (lead.outboundTargetId && status === "SUCCESS") return "분배를 완료한 리드는 다시 전송할 수 없습니다.";
   if (routing && !lead.outboundTargetId && (status === "SUCCESS" || status === "FAILED")) {
     return "기존 단일 연동으로 전송한 리드는 순차 분배할 수 없습니다.";
   }
