@@ -265,6 +265,8 @@ export function LeadSidePanel({
 
   async function retryWebhook() {
     if (!lead || busy || !canSendNow || schedule !== null) return;
+    if (routing && webhookStatus === "SUCCESS" &&
+        !window.confirm(`#${lead.id} 리드를 ${lead.outboundTargetName || "기존 배정 업체"}에 다시 전송할까요? 중복 접수될 수 있고 성공하면 한도에서 1건이 추가 차감됩니다.`)) return;
     if (selectedTarget && !window.confirm(`#${lead.id} 리드를 ${selectedTarget.name}에 지정 전송할까요? 업체 한도는 그대로 적용됩니다.`)) return;
     setBusy(true);
     setScheduleError("");
@@ -601,6 +603,8 @@ export function LeadSidePanel({
         <p className="dash-sub">{blockReason}</p>
       ) : webhookStatus === "HELD" && !reserved ? (
         <p className="dash-sub">보류된 리드는 자동으로 다시 보내지 않습니다. 전송 설정과 한도를 확인한 뒤 직접 전송하거나 예약해주세요.</p>
+      ) : routing && webhookStatus === "SUCCESS" ? (
+        <p className="dash-sub">기존 배정 업체로만 재전송합니다. 성공하면 업체 한도에서 1건이 추가 차감됩니다.</p>
       ) : routing && webhookStatus === "FAILED" && (
         <p className="dash-sub">재시도는 기존 배정 업체로만 가능합니다.</p>
       )}
@@ -640,7 +644,8 @@ export function LeadSidePanel({
           )}
           {canSendNow && (
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy || schedule !== null} onClick={retryWebhook}>
-              {recoverPending || webhookStatus === "FAILED" || webhookStatus === "SUCCESS" ? "재시도" : "지금 전송"}
+              {routing && webhookStatus === "SUCCESS" ? "재전송"
+                : recoverPending || webhookStatus === "FAILED" || webhookStatus === "SUCCESS" ? "재시도" : "지금 전송"}
             </button>
           )}
           {schedule === null && webhookStatus !== "PENDING" && (
