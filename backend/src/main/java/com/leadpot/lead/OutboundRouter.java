@@ -48,6 +48,10 @@ public class OutboundRouter {
     static LocalDate date(Instant at) { return at.atZone(KST).toLocalDate(); }
 
     static void checkEligible(Form form, Lead l) {
+        checkEligible(form, l, false);
+    }
+
+    private static void checkEligible(Form form, Lead l, boolean explicit) {
         String status = l.getOutboundWebhookStatus();
         if (!OutboundTarget.routing(form)) {
             if (l.getOutboundTargetId() != null || l.routeAt() != null || "HELD".equals(status)) {
@@ -57,12 +61,13 @@ public class OutboundRouter {
         }
         if (l.awaitingSingleResult()) throw new InvalidSubmissionException("기존 단일 전송의 결과를 기다리고 있습니다.");
         if (!OutboundTarget.active(form)) throw new InvalidSubmissionException("순차 분배가 꺼져 있습니다.");
+        if (explicit && "SUCCESS".equals(status) && l.getOutboundTargetId() != null && l.assignedHash() != null) return;
         if (status == null || "HELD".equals(status) || ("FAILED".equals(status) && l.getOutboundTargetId() != null)) return;
         throw new InvalidSubmissionException("이미 전송했거나 전송 중인 건, 결과 미확인 건, 이전 단일 전송 건은 재분배할 수 없습니다.");
     }
 
     static void checkTarget(Form form, Lead l, String requested) {
-        checkEligible(form, l);
+        checkEligible(form, l, true);
         if (requested == null && l.getOutboundTargetId() == null) return;
         if (requested != null && l.getOutboundTargetId() != null && !requested.equals(l.getOutboundTargetId())) {
             throw new InvalidSubmissionException("기존 업체에만 다시 보낼 수 있습니다.");

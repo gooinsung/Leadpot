@@ -45,6 +45,7 @@ import com.leadpot.lead.dto.UtmFacet;
 public class LeadService {
 
     private final LeadRepository leadRepository;
+    private final OutboundRouter outboundRouter;
     private final LeadNoteRepository leadNoteRepository;
     private final FormService formService;
     private final com.leadpot.landing.LandingPageRepository landingRepository;
@@ -59,7 +60,7 @@ public class LeadService {
     private final com.leadpot.phoneverify.PhoneVerificationService phoneVerificationService;
     private final com.leadpot.adautomation.AdAutomationTrigger adAutomationTrigger;
 
-    public LeadService(LeadRepository leadRepository, LeadNoteRepository leadNoteRepository,
+    public LeadService(LeadRepository leadRepository, LeadNoteRepository leadNoteRepository, OutboundRouter outboundRouter,
             FormService formService, IpBlockService ipBlockService, NotificationService notificationService,
             com.leadpot.integration.OutboundWebhookService outboundWebhookService,
             SiteIpBlockService siteIpBlockService, LeadStatusService leadStatusService,
@@ -69,6 +70,7 @@ public class LeadService {
             com.leadpot.phoneverify.PhoneVerificationService phoneVerificationService,
             com.leadpot.adautomation.AdAutomationTrigger adAutomationTrigger) {
         this.leadRepository = leadRepository;
+        this.outboundRouter = outboundRouter;
         this.leadNoteRepository = leadNoteRepository;
         this.formService = formService;
         this.ipBlockService = ipBlockService;
@@ -1010,6 +1012,12 @@ public class LeadService {
         OutboundRouter.checkTarget(form, lead, targetId);
         if (OutboundTarget.routing(form)) {
             if (lead.getDeletedAt() != null) throw new InvalidSubmissionException("휴지통의 리드는 전송할 수 없습니다.");
+            // 마감된 업체에 재전송을 눌러도 기존 성공 기록을 대기/실패로 덮지 않는다. 실제 선점 때도 다시 검사한다.
+            if ("SUCCESS".equals(lead.getOutboundWebhookStatus()) &&
+                    outboundRouter.progress(ownerId, form.getId()).targets().stream().noneMatch(t ->
+                            t.id().equals(lead.getOutboundTargetId()) && "ACTIVE".equals(t.state()))) {
+                throw new InvalidSubmissionException("기존 배정 업체의 한도와 재개 상태를 확인해주세요.");
+            }
             lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), targetId);
             return LeadResponse.from(lead);
         }
