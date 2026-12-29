@@ -127,8 +127,9 @@ export function LeadSidePanel({
   const canSend = outboundEnabled && !blockReason;
   const recoverPending = outboundEnabled && lead && canRecoverPending(lead, routing);
   const canSendNow = (canSend && !reserved) || recoverPending;
-  const canPick = canSend && routing && !lead?.outboundTargetId && !reserved && schedule === null &&
-    (!webhookStatus || webhookStatus === "HELD");
+  const routedSuccess = routing && webhookStatus === "SUCCESS" && !!lead?.outboundTargetId;
+  const canPick = canSend && routing && !reserved && schedule === null &&
+    (routedSuccess || (!lead?.outboundTargetId && (!webhookStatus || webhookStatus === "HELD")));
   const selectedTarget = canPick ? targets.find(t => t.id === targetId) : undefined;
   // 답변 수정 — 입력칸은 이 리드의 리드폼 항목에서 만든다(선택형은 선택형 그대로).
   const [formBlocks, setFormBlocks] = useState<FormBlock[]>([]);
@@ -265,9 +266,13 @@ export function LeadSidePanel({
 
   async function retryWebhook() {
     if (!lead || busy || !canSendNow || schedule !== null) return;
-    if (routing && webhookStatus === "SUCCESS" &&
-        !window.confirm(`#${lead.id} 리드를 ${lead.outboundTargetName || "기존 배정 업체"}에 다시 전송할까요? 중복 접수될 수 있고 성공하면 한도에서 1건이 추가 차감됩니다.`)) return;
-    if (selectedTarget && !window.confirm(`#${lead.id} 리드를 ${selectedTarget.name}에 지정 전송할까요? 업체 한도는 그대로 적용됩니다.`)) return;
+    if (routedSuccess) {
+      if (!selectedTarget) return;
+      const warning = selectedTarget.id === lead.outboundTargetId
+        ? "같은 업체에 중복 접수될 수 있습니다."
+        : "이 업체에 개인정보를 제공할 수 있는지 확인해주세요.";
+      if (!window.confirm(`#${lead.id} 리드를 ${selectedTarget.name}에 지금 재전송할까요?\n${warning} 성공하면 선택한 업체 한도에서 1건이 차감됩니다.`)) return;
+    } else if (selectedTarget && !window.confirm(`#${lead.id} 리드를 ${selectedTarget.name}에 지정 전송할까요? 업체 한도는 그대로 적용됩니다.`)) return;
     setBusy(true);
     setScheduleError("");
     try {
@@ -603,13 +608,13 @@ export function LeadSidePanel({
         <p className="dash-sub">{blockReason}</p>
       ) : webhookStatus === "HELD" && !reserved ? (
         <p className="dash-sub">보류된 리드는 자동으로 다시 보내지 않습니다. 전송 설정과 한도를 확인한 뒤 직접 전송하거나 예약해주세요.</p>
-      ) : routing && webhookStatus === "SUCCESS" ? (
-        <p className="dash-sub">기존 배정 업체로만 재전송합니다. 성공하면 업체 한도에서 1건이 추가 차감됩니다.</p>
+      ) : routedSuccess && !reserved && schedule === null ? (
+        <p className="dash-sub">지금 재전송할 업체를 선택하세요. 기존 전송 이력은 유지됩니다.</p>
       ) : routing && webhookStatus === "FAILED" && (
         <p className="dash-sub">재시도는 기존 배정 업체로만 가능합니다.</p>
       )}
       {canPick && (
-        <OutboundPicker formId={lead.formId} targets={targets} value={targetId} busy={busy}
+        <OutboundPicker formId={lead.formId} targets={targets} value={targetId} busy={busy} previousId={routedSuccess ? lead.outboundTargetId : null}
           onChange={id => { setTargetId(id); setScheduleError(""); }} />
       )}
       {reserved && (
@@ -643,8 +648,8 @@ export function LeadSidePanel({
             </>
           )}
           {canSendNow && (
-            <button type="button" className="btn btn-ghost btn-sm" disabled={busy || schedule !== null} onClick={retryWebhook}>
-              {routing && webhookStatus === "SUCCESS" ? "재전송"
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy || schedule !== null || (routedSuccess && !selectedTarget)} onClick={retryWebhook}>
+              {routedSuccess ? "지금 재전송"
                 : recoverPending || webhookStatus === "FAILED" || webhookStatus === "SUCCESS" ? "재시도" : "지금 전송"}
             </button>
           )}
