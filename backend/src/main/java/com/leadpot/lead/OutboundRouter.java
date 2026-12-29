@@ -69,13 +69,14 @@ public class OutboundRouter {
     static void checkTarget(Form form, Lead l, String requested) {
         checkEligible(form, l, true);
         if (requested == null && l.getOutboundTargetId() == null) return;
-        if (requested != null && l.getOutboundTargetId() != null && !requested.equals(l.getOutboundTargetId())) {
+        boolean changing = requested != null && l.getOutboundTargetId() != null && !requested.equals(l.getOutboundTargetId());
+        if (changing && !"SUCCESS".equals(l.getOutboundWebhookStatus())) {
             throw new InvalidSubmissionException("기존 업체에만 다시 보낼 수 있습니다.");
         }
         String id = requested == null ? l.getOutboundTargetId() : requested;
         var target = OutboundTarget.read(form).stream().filter(t -> t.id().equals(id) && t.enabled()).findFirst()
                 .orElseThrow(() -> new InvalidSubmissionException("사용 가능한 전송 업체를 확인해주세요."));
-        if (l.assignedHash() != null && !l.assignedHash().equals(WebhookTokens.hash(target.url()))) {
+        if (!changing && l.assignedHash() != null && !l.assignedHash().equals(WebhookTokens.hash(target.url()))) {
             throw new InvalidSubmissionException("기존 전송 주소가 바뀌어 다시 보낼 수 없습니다.");
         }
     }
@@ -166,7 +167,8 @@ public class OutboundRouter {
         List<OutboundTarget> targets = OutboundTarget.read(form);
         var map = load(form.getId());
         var progress = snapshot(form, targets, map, day);
-        String pinned = l.getOutboundTargetId() == null ? l.requestedId() : l.getOutboundTargetId();
+        // 명시적으로 지정한 업체를 우선한다. 대기 중 변경된 주소·매핑은 위의 routingHash로 차단한다.
+        String pinned = l.requestedId() != null ? l.requestedId() : l.getOutboundTargetId();
         String id = pinned == null ? progress.nextId() : pinned;
         if (id == null && OutboundTarget.fillFirst(form)) {
             // 마지막 자리를 선점한 요청의 결과가 나기 전에 다음 업체로 넘어가지 않는다.
@@ -181,7 +183,7 @@ public class OutboundRouter {
         }
         var t = targets.stream().filter(x -> x.id().equals(id)).findFirst().orElseThrow();
         String hash = WebhookTokens.hash(t.url());
-        if (l.assignedHash() != null && !hash.equals(l.assignedHash())) return hold(l, "기존 업체의 전송 주소가 변경됐습니다.");
+        if (id.equals(l.getOutboundTargetId()) && l.assignedHash() != null && !hash.equals(l.assignedHash())) return hold(l, "기존 업체의 전송 주소가 변경됐습니다.");
         l.assignTarget(t.id(), t.name(), hash, now);
         var attempt = attempts.save(new OutboundAttempt(l, now));
         var b = map.get(id);
