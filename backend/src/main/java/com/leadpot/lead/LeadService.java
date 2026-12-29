@@ -1013,10 +1013,11 @@ public class LeadService {
         if (OutboundTarget.routing(form)) {
             if (lead.getDeletedAt() != null) throw new InvalidSubmissionException("휴지통의 리드는 전송할 수 없습니다.");
             // 마감된 업체에 재전송을 눌러도 기존 성공 기록을 대기/실패로 덮지 않는다. 실제 선점 때도 다시 검사한다.
+            String destination = targetId != null ? targetId : lead.getOutboundTargetId();
             if ("SUCCESS".equals(lead.getOutboundWebhookStatus()) &&
                     outboundRouter.progress(ownerId, form.getId()).targets().stream().noneMatch(t ->
-                            t.id().equals(lead.getOutboundTargetId()) && "ACTIVE".equals(t.state()))) {
-                throw new InvalidSubmissionException("기존 배정 업체의 한도와 재개 상태를 확인해주세요.");
+                            t.id().equals(destination) && "ACTIVE".equals(t.state()))) {
+                throw new InvalidSubmissionException("전송할 업체의 한도와 재개 상태를 확인해주세요.");
             }
             lead.queueRoute(Instant.now(), OutboundTarget.routingHash(form), targetId);
             return LeadResponse.from(lead);

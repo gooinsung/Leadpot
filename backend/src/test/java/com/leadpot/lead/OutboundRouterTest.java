@@ -305,14 +305,14 @@ class OutboundRouterTest {
     }
 
     @Test
-    void completedLeadCanBeResentOnlyToItsOriginalTargetWithinQuota() {
+    void completedLeadDefaultsToOriginalTargetWithinQuota() {
         var f = form(settings(true));
         var row = lead(f);
         service.retryOutboundWebhook(OWNER, row.getId(), b);
         var first = router.claim(row.getId());
         router.finish(row.getId(), first.attemptId(), OK);
-        assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId(), a))
-                .isInstanceOf(InvalidSubmissionException.class).hasMessageContaining("기존 업체");
+        assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId(), UUID.randomUUID().toString()))
+                .isInstanceOf(InvalidSubmissionException.class).hasMessageContaining("사용 가능한");
         service.retryOutboundWebhook(OWNER, row.getId());
         assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId()))
                 .isInstanceOf(InvalidSubmissionException.class);
@@ -329,5 +329,31 @@ class OutboundRouterTest {
         service.scheduleOutbound(OWNER, row.getId(), Instant.now().plusSeconds(86400));
         assertThat(row.routeAt()).isNotNull();
         assertThat(row.getOutboundTargetId()).isEqualTo(b);
+    }
+
+    @Test
+    void completedLeadCanGoToSelectedTargetEvenWhenOriginalIsFull() {
+        var f = form(settings(true));
+        var row = lead(f);
+        var first = claim(f, row);
+        router.finish(row.getId(), first.attemptId(), OK);
+        assertThat(first.target().id()).isEqualTo(a);
+        assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId(), a))
+                .isInstanceOf(InvalidSubmissionException.class).hasMessageContaining("한도");
+        service.retryOutboundWebhook(OWNER, row.getId(), b);
+        assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId(), b))
+                .isInstanceOf(InvalidSubmissionException.class);
+        var second = router.claim(row.getId());
+        assertThat(second.target().url()).isEqualTo("https://b.test");
+        router.finish(row.getId(), second.attemptId(), OK);
+        assertThat(row.getOutboundTargetId()).isEqualTo(b);
+        assertThat(router.history(OWNER, row.getId())).extracting(OutboundRouter.History::targetId)
+                .containsExactly(b, a);
+        assertThat(router.progress(OWNER, f.getId()).targets()).extracting(OutboundProgress.Stats::today)
+                .containsExactly(1L, 1L);
+        assertThatThrownBy(() -> service.retryOutboundWebhook(OWNER, row.getId(), a))
+                .isInstanceOf(InvalidSubmissionException.class).hasMessageContaining("한도");
+        assertThat(row.routeAt()).isNull();
+        assertThat(row.getOutboundWebhookStatus()).isEqualTo("SUCCESS");
     }
 }
