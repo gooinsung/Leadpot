@@ -20,8 +20,8 @@ export function OutboundFilter({ targets, value, onChange }: FilterProps) {
   );
 }
 
-/** 미배정 리드에서만 조회한다. 실제 한도는 전송 직전 서버에서 다시 확인한다. */
-export function OutboundPicker({ formId, targets, value, onChange, busy }: FilterProps & { formId: number; busy: boolean }) {
+/** 미배정 또는 재전송 업체 선택에 사용한다. 실제 한도는 전송 직전 서버에서 다시 확인한다. */
+export function OutboundPicker({ formId, targets, value, onChange, busy, previousId }: FilterProps & { formId: number; busy: boolean; previousId?: string | null }) {
   const [progress, setProgress] = useState<OutboundProgress | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -35,23 +35,25 @@ export function OutboundPicker({ formId, targets, value, onChange, busy }: Filte
   return (
     <div className="outbound-pick">
       <div>
-        <label htmlFor={`outbound-pick-${formId}`}>지금 전송할 업체</label>
+        <label htmlFor={`outbound-pick-${formId}`}>{previousId ? "재전송할 업체" : "지금 전송할 업체"}</label>
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setRevision(n => n + 1)}>한도 새로고침</button>
       </div>
       <select id={`outbound-pick-${formId}`} className="input" value={value} disabled={busy} onChange={e => onChange(e.target.value)}>
-        <option value="">순차 자동 배정{next && ` · 다음 업체 ${next.name}`}</option>
+        {previousId ? <option value="">업체 선택</option>
+          : <option value="">순차 자동 배정{next && ` · 다음 업체 ${next.name}`}</option>}
         {targets.map(t => {
           const stats = progress?.targets?.find(item => item.id === t.id);
           return (
             <option key={t.id} value={t.id} disabled={!!stats && stats.state !== "ACTIVE"}>
-              {t.name}{stats && ` · ${outboundStateLabels[stats.state]}`}
+              {t.name}{previousId === t.id && " (기존 업체)"}{stats && ` · ${outboundStateLabels[stats.state]}`}
               {stats?.dailyLimit && ` · 오늘 ${stats.today}/${stats.dailyLimit}`}
               {stats?.totalLimit && ` · 누적 ${stats.total}/${stats.totalLimit}`}
             </option>
           );
         })}
       </select>
-      {value ? <small>예약하려면 순차 자동 배정을 선택해주세요.</small>
+      {previousId ? <small>선택한 업체로 즉시 전송합니다. 예약은 기존 배정 업체로만 가능합니다.</small>
+        : value ? <small>예약하려면 순차 자동 배정을 선택해주세요.</small>
         : progress?.nextId === null && <small>지금 전송 가능한 업체가 없습니다. 한도와 재개 상태를 확인해주세요.</small>}
     </div>
   );
